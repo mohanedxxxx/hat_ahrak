@@ -1,103 +1,89 @@
-/* ===== حط إحراك — مؤثرات صوتية مولّدة بـ WebAudio (من غير أي ملفات صوت) ===== */
-const SFX = (() => {
-  let ctx = null;
-  let muted = false;
-  try { muted = localStorage.getItem('hat_ahrak_muted') === '1'; } catch (e) {}
+/* حط إحراك — مؤثرات صوتية WebAudio مولدة محلياً (أوفلاين 100%) */
+window.SFX = (function () {
+  'use strict';
+  var ctx = null, muted = false;
 
-  function ensure() {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return null;
-    if (!ctx) ctx = new AC();
-    if (ctx.state === 'suspended') ctx.resume();
+  function ac() {
+    if (!ctx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { ctx = new AC(); } catch (e) { return null; }
+    }
+    if (ctx && ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} }
     return ctx;
   }
 
-  function noiseBuffer(c, dur) {
-    const len = Math.floor(c.sampleRate * dur);
-    const buf = c.createBuffer(1, len, c.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    return buf;
-  }
-
-  /* طرقعة نرد */
-  function clack() {
-    if (muted) return;
-    const c = ensure(); if (!c) return;
-    const t = c.currentTime;
-    const src = c.createBufferSource();
-    src.buffer = noiseBuffer(c, 0.09);
-    const bp = c.createBiquadFilter();
-    bp.type = 'bandpass'; bp.frequency.value = 1500 + Math.random() * 700; bp.Q.value = 1.2;
-    const g = c.createGain();
-    g.gain.setValueAtTime(0.5, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
-    src.connect(bp).connect(g).connect(c.destination);
-    src.start(t);
-  }
-
-  /* لفّ الكرت */
-  function flip() {
-    if (muted) return;
-    const c = ensure(); if (!c) return;
-    const t = c.currentTime;
-    const src = c.createBufferSource();
-    src.buffer = noiseBuffer(c, 0.3);
-    const bp = c.createBiquadFilter();
-    bp.type = 'bandpass'; bp.Q.value = 2;
-    bp.frequency.setValueAtTime(500, t);
-    bp.frequency.exponentialRampToValueAtTime(2600, t + 0.28);
-    const g = c.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.35, t + 0.08);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
-    src.connect(bp).connect(g).connect(c.destination);
-    src.start(t);
-  }
-
-  function tone(freq, t0, dur, type, vol) {
-    const c = ensure(); if (!c) return;
-    const o = c.createOscillator();
-    const g = c.createGain();
-    o.type = type || 'sine';
-    o.frequency.value = freq;
+  function tone(freq, o) {
+    o = o || {};
+    var c = ac(); if (!c || muted) return;
+    var t0 = c.currentTime + (o.delay || 0);
+    var dur = o.dur || 0.2;
+    var osc = c.createOscillator();
+    var g = c.createGain();
+    osc.type = o.type || 'sine';
+    osc.frequency.setValueAtTime(freq, t0);
+    if (o.slide) osc.frequency.exponentialRampToValueAtTime(Math.max(40, o.slide), t0 + dur);
     g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(vol || 0.22, t0 + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-    o.connect(g).connect(c.destination);
-    o.start(t0); o.stop(t0 + dur + 0.05);
+    g.gain.exponentialRampToValueAtTime(o.vol || 0.25, t0 + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(g); g.connect(c.destination);
+    osc.start(t0); osc.stop(t0 + dur + 0.05);
   }
 
-  /* نقاط تضاف */
-  function ding() {
+  // خرخشة النرد: نقرات متقاربة عشوائية
+  function rattle(times) {
+    var c = ac(); if (!c || muted) return;
+    var n = times || 8;
+    for (var i = 0; i < n; i++) {
+      (function (i) {
+        setTimeout(function () {
+          tone(160 + Math.random() * 280, { type: 'square', dur: 0.05, vol: 0.08, slide: 110 });
+        }, i * (95 + Math.random() * 90));
+      })(i);
+    }
+  }
+
+  function noiseBurst(dur, vol, freq) {
+    var c = ac(); if (!c || muted) return;
+    var len = Math.max(1, Math.floor(c.sampleRate * dur));
+    var buf = c.createBuffer(1, len, c.sampleRate);
+    var d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    var src = c.createBufferSource(); src.buffer = buf;
+    var f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq || 1200;
+    var g = c.createGain(); g.gain.value = vol || 0.15;
+    src.connect(f); f.connect(g); g.connect(c.destination);
+    src.start();
+  }
+
+  var lib = {
+    click: function () { tone(620, { type: 'triangle', dur: 0.07, vol: 0.16 }); },
+    deal:  function () { tone(340, { type: 'triangle', dur: 0.09, vol: 0.2, slide: 520 }); },
+    roll:  function () { rattle(8); noiseBurst(0.5, 0.06, 900); },
+    land:  function () { tone(140, { type: 'sine', dur: 0.18, vol: 0.3, slide: 70 }); noiseBurst(0.12, 0.12, 700); },
+    flip:  function () { noiseBurst(0.22, 0.12, 2400); tone(880, { type: 'sine', dur: 0.1, vol: 0.1, slide: 660 }); },
+    score: function () {
+      tone(523, { dur: 0.12, vol: 0.22 });
+      tone(659, { dur: 0.12, vol: 0.22, delay: 0.1 });
+      tone(784, { dur: 0.2, vol: 0.22, delay: 0.2 });
+    },
+    fail:  function () { tone(320, { type: 'sawtooth', dur: 0.25, vol: 0.16, slide: 180 }); },
+    win:   function () {
+      [523, 659, 784, 1046].forEach(function (f, i) { tone(f, { dur: 0.18, vol: 0.24, delay: i * 0.14 }); });
+      tone(1318, { dur: 0.5, vol: 0.2, delay: 0.62 });
+      noiseBurst(0.8, 0.05, 3000);
+    }
+  };
+
+  function play(name) {
     if (muted) return;
-    const c = ensure(); if (!c) return;
-    const t = c.currentTime;
-    tone(880, t, 0.14, 'triangle', 0.2);
-    tone(1320, t + 0.07, 0.18, 'triangle', 0.16);
+    if (lib[name]) { try { lib[name](); } catch (e) {} }
   }
 
-  /* نقاط بتتشال */
-  function thud() {
-    if (muted) return;
-    const c = ensure(); if (!c) return;
-    tone(180, c.currentTime, 0.18, 'sine', 0.3);
-  }
-
-  /* فوز */
-  function win() {
-    if (muted) return;
-    const c = ensure(); if (!c) return;
-    const t = c.currentTime;
-    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, t + i * 0.13, 0.35, 'triangle', 0.22));
-    tone(1046.5, t + 0.62, 0.5, 'sine', 0.18);
-  }
-
-  function setMuted(m) {
-    muted = m;
-    try { localStorage.setItem('hat_ahrak_muted', m ? '1' : '0'); } catch (e) {}
-  }
-  function isMuted() { return muted; }
-
-  return { clack, flip, ding, thud, win, setMuted, isMuted };
+  return {
+    play: play,
+    setMuted: function (m) { muted = !!m; },
+    isMuted: function () { return muted; },
+    unlock: function () { ac(); }
+  };
 })();

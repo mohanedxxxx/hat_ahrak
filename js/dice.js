@@ -1,85 +1,90 @@
-/* ===== حط إحراك — محرك النرد الثلاثي =====
-   3 نردات مكعبات CSS 3D حقيقية الشكل — كل نرد مخصص لفئة ولله وجهين
-   بتلف لفة كاملة وبتقف على وجه عشوائي 50/50 */
+/* حط إحراك — النرد: مكعب 3D واحد حقيقي بيتلف وبيقف على وجهين ظاهرين للاختيار */
+window.Dice = (function () {
+  'use strict';
+  var FACES = window.GAME.FACES;
 
-const Dice = (() => {
-  const DICE_DEFS = [DECKS.ask, DECKS.luck, DECKS.from];
-  /* اتجاه المكعب اللي بيخلي كل وجه (f0..f5) يظهر لأمام */
-  const ROT = [[0, 0], [0, 180], [0, -90], [0, 90], [-90, 0], [90, 0]];
-  let zone = null;
-  let rolling = false;
+  // ترتيب الوجوه على المكعب: أمام، يمين، خلف، شمال، فوق، تحت
+  // show = زاوية المكعب النهائية اللي بتخلي الوجه ده قصاد اللاعب
+  var SLOTS = [
+    { tf: 'rotateY(0deg)',      show: [0, 0] },
+    { tf: 'rotateY(90deg)',     show: [0, -90] },
+    { tf: 'rotateY(180deg)',    show: [0, 180] },
+    { tf: 'rotateY(-90deg)',    show: [0, 90] },
+    { tf: 'rotateX(90deg)',     show: [-90, 0] },
+    { tf: 'rotateX(-90deg)',    show: [90, 0] }
+  ];
 
-  function faceHTML(f) {
-    return '<span class="f-glyph">' + (ICONS[f.icon] || '') + '</span>' +
-      '<span class="f-label">' + f.label + '</span>' +
-      '<span class="f-sub">' + f.sub + '</span>';
-  }
+  var cube = null, scene = null, built = false, rolling = false, lastTf = '';
 
-  function makeDie(def) {
-    const die = document.createElement('div');
-    die.className = 'die t-' + def.key;
-    die._rx = 0;
-    die._ry = 0;
-    let html = '<div class="die-shadow"></div><div class="die-persp"><div class="cube">';
-    for (let f = 0; f < 6; f++) {
-      /* الأوجه الزوجية = الوجه الأول، الفردية = الوجه التاني (توزيع عادل على المكعب) */
-      const src = (f % 2 === 0) ? def.faceA : def.faceB;
-      html += '<div class="face f' + f + (f % 2 ? ' alt' : '') + '">' + faceHTML(src) + '</div>';
-    }
-    html += '</div></div>';
-    die.innerHTML = html;
-    return die;
-  }
+  function build(zone) {
+    if (!zone) return;
+    scene = document.createElement('div');
+    scene.className = 'dice-scene';
 
-  function build(el) {
-    zone = el;
-    zone.innerHTML = '';
-    DICE_DEFS.forEach((d) => zone.appendChild(makeDie(d)));
-  }
+    cube = document.createElement('div');
+    cube.className = 'cube';
 
-  /* زاوية جديدة: لفتين كاملين على الأقل + الوصول بالظبط لاتجاه الوجه المطلوب */
-  function nextAngle(cur, base) {
-    const curMod = ((cur % 360) + 360) % 360;
-    const baseMod = ((base % 360) + 360) % 360;
-    let delta = baseMod - curMod;
-    if (delta < 0) delta += 360;
-    return cur + 720 + delta;
-  }
-
-  function roll(done) {
-    if (rolling || !zone) return;
-    rolling = true;
-    const dice = Array.from(zone.querySelectorAll('.die'));
-    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const results = [];
-
-    dice.forEach((die, i) => {
-      const def = DICE_DEFS[i];
-      const fi = Math.random() < 0.5 ? 0 : 1;              /* الوجه المنطقي: أ أو ب */
-      const phys = fi + 2 * Math.floor(Math.random() * 3); /* وجه فيزيائي بنفس النوع */
-      const base = ROT[phys];
-      die._rx = nextAngle(die._rx, base[0]);
-      die._ry = nextAngle(die._ry, base[1]);
-
-      const cube = die.querySelector('.cube');
-      cube.style.transitionDuration = reduced ? '0.4s' : '1.5s';
-      cube.style.transform = 'rotateX(' + die._rx + 'deg) rotateY(' + die._ry + 'deg)';
-      die.classList.add('rolling');
-
-      /* صوت طرقة مع ارتدادات النرد */
-      const t0 = reduced ? 120 : 480;
-      setTimeout(() => SFX.clack(), t0 + i * 90);
-      setTimeout(() => SFX.clack(), t0 + 430 + i * 90);
-
-      results[i] = fi === 0 ? def.faceA : def.faceB;
+    FACES.forEach(function (f, i) {
+      var face = document.createElement('div');
+      face.className = 'cube-face ' + f.cls;
+      face.style.transform = SLOTS[i].tf + ' translateZ(var(--dz))';
+      face.innerHTML =
+        '<span class="cf-glyph">' + f.glyph + '</span>' +
+        '<span class="cf-name">' + f.name + '</span>';
+      cube.appendChild(face);
     });
 
-    setTimeout(() => {
-      dice.forEach((d) => d.classList.remove('rolling'));
-      rolling = false;
-      done(results);
-    }, reduced ? 700 : 1850);
+    var shadow = document.createElement('div');
+    shadow.className = 'dice-shadow';
+
+    scene.appendChild(cube);
+    scene.appendChild(shadow);
+    zone.innerHTML = '';
+    zone.appendChild(scene);
+
+    // وضع الاستعداد: ميلة خفيفة شكلها حقيقي
+    cube.style.transform = 'rotateX(-24deg) rotateY(38deg)';
+    lastTf = cube.style.transform;
+    built = true; rolling = false;
   }
 
-  return { build, roll };
+  // لف النرد لحد ما يقف على وجه معين — بيرجع Promise يخلص مع الوقوف
+  function roll(faceId) {
+    return new Promise(function (resolve) {
+      if (!built || !cube || rolling) { resolve(); return; }
+      var idx = -1;
+      FACES.forEach(function (f, i) { if (f.id === faceId) idx = i; });
+      if (idx < 0) { resolve(); return; }
+
+      var s = SLOTS[idx].show;
+      var spinsX = 360 * (2 + Math.floor(Math.random() * 2));
+      var spinsY = 360 * (2 + Math.floor(Math.random() * 2));
+      var tf = 'rotateX(' + (s[0] + spinsX) + 'deg) rotateY(' + (s[1] + spinsY) + 'deg)';
+
+      // لو نفس التحويل السابق بالظبط، زوّد لفة كمان عشان النرد يتحرك فعلاً
+      if (tf === lastTf) tf = 'rotateX(' + (s[0] + spinsX + 360) + 'deg) rotateY(' + (s[1] + spinsY) + 'deg)';
+      lastTf = tf;
+
+      rolling = true;
+      scene.classList.add('is-rolling');
+      cube.style.transform = tf;
+
+      var done = false;
+      function finish() {
+        if (done) return;
+        done = true;
+        rolling = false;
+        scene.classList.remove('is-rolling');
+        resolve();
+      }
+      cube.addEventListener('transitionend', function h(e) {
+        if (e.propertyName !== 'transform') return;
+        cube.removeEventListener('transitionend', h);
+        finish();
+      });
+      setTimeout(finish, 2200); // أمان لو transitionend موصلش
+    });
+  }
+
+  return { build: build, roll: roll };
 })();
