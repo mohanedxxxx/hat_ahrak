@@ -1,0 +1,43 @@
+{
+  "name": "hat-ahrak",
+  "productName": "حط إحراك",
+  "version": "1.0.0",
+  "description": "لعبة كروت ونرد أوفلاين للقعدة — اسئلني، ابن المحظوظة، جاي منك. الفوز من 100 نقطة",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder"
+  },
+  "author": "mohanedxxxx",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.mohaned.hatahrak",
+    "productName": "حط إحراك",
+    "files": [
+      "index.html",
+      "manifest.webmanifest",
+      "sw.js",
+      "css/**/*",
+      "js/**/*",
+      "assets/**/*",
+      "electron/**/*"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "linux": {
+      "target": ["AppImage", "deb"],
+      "category": "Game"
+    },
+    "mac": {
+      "target": "dmg"
+    }
+  }
+}
