@@ -35,10 +35,10 @@ const el = {
 
 /* ---------- الحالة ---------- */
 const S = {
-  lineup: [],                              /* تشكيلة الجيم الحالي */
-  roster: load(LS.roster, []),             /* أسماء محفوظة على الجهاز */
-  players: [],                             /* لاعبين الجيم: score لكل واحد */
-  cur: 0, round: 1, extra: 0,              /* extra = أدور إضافية للاعب الحالي */
+  lineup: [],
+  roster: load(LS.roster, []),
+  players: [],
+  cur: 0, round: 1, extra: 0,
   rolled: null, queue: [], curCtx: null, cardOpen: false,
   phase: 'setup',
   selAvatar: 0
@@ -146,6 +146,7 @@ function startGame() {
   save(LS.last, S.players.map((p) => ({ name: p.name, avatar: p.avatar })));
   S.cur = 0; S.round = 1; S.extra = 0;
   S.queue = []; S.curCtx = null; S.cardOpen = false; S.rolled = null;
+  S.phase = 'idle';
   resetBags();
   showScreen('game');
   Dice.build(el.diceZone);
