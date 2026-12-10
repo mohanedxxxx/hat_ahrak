@@ -1,606 +1,594 @@
-/* ===== حط إحراك — منطق اللعبة ===== */
-(() => {
-'use strict';
+/* حط إحراك — منطق اللعبة الكامل
+   قواعد: نرد واحد يوقف على وجهين واللاعب يختار واحد — نقاط نظيفة من غير أي مضاعفات */
+(function () {
+  'use strict';
+  var $ = function (s) { return document.querySelector(s); };
+  var G = window.GAME, SFX = window.SFX, Dice = window.Dice;
 
-/* ---------- أدوات مساعدة ---------- */
-const $ = (s) => document.querySelector(s);
-const LS = { roster: 'hat_ahrak_roster', last: 'hat_ahrak_last' };
+  var LS_PLAYERS = 'hatAhrak.savedPlayers.v1';
+  var LS_LAST = 'hatAhrak.lastLineup.v1';
+  var LS_MUTE = 'hatAhrak.muted.v1';
+  var MAX_PLAYERS = 8;
 
-const load = (k, def) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? def : v; } catch (e) { return def; } };
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
-const uid = () => Math.random().toString(36).slice(2, 9);
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  var state = {
+    players: [],
+    turn: 0,
+    round: 1,
+    chain: 0,        // دورين إضافيين بعد كرت "سلسلة التلات دور" (المجموع 3 دور)
+    pendingWin: null,
+    pendingCard: null,
+    decks: null,
+    busy: false,
+    lastFaces: null
+  };
+  var OPEN = null; // الكرت المفتوح حالياً
 
-const CROWN = '<svg class="crown" viewBox="0 0 64 40" fill="none"><path d="M4 36 8 10l12 12L32 4l12 18L56 10l4 26z" fill="#ffd479" stroke="#f2b95c" stroke-width="2" stroke-linejoin="round"/></svg>';
-
-/* ---------- عناصر الواجهة ---------- */
-const el = {
-  lineup: $('#lineup'), lineupEmpty: $('#lineupEmpty'), avatarGrid: $('#avatarGrid'),
-  nameInput: $('#nameInput'), addBtn: $('#addBtn'), savedRow: $('#savedRow'),
-  savedChips: $('#savedChips'), clearSaved: $('#clearSaved'), restoreLast: $('#restoreLast'), startBtn: $('#startBtn'),
-  roundLabel: $('#roundLabel'), muteBtn: $('#muteBtn'), exitBtn: $('#exitBtn'), rail: $('#rail'),
-  turnBanner: $('#turnBanner'), diceZone: $('#diceZone'), rollBtn: $('#rollBtn'), rollRow: document.querySelector('.roll-row'),
-  chooseZone: $('#chooseZone'), actionNote: $('#actionNote'),
-  cardOverlay: $('#cardOverlay'), skipCardBtn: $('#skipCardBtn'), card3d: $('#card3d'),
-  cardType: $('#cardType'), cardPts: $('#cardPts'), cardArt: $('#cardArt'), cardText: $('#cardText'),
-  flipBtn: $('#flipBtn'), doEffectBtn: $('#doEffectBtn'), cardAnswer: $('#cardAnswer'),
-  okBtn: $('#okBtn'), failBtn: $('#failBtn'),
-  targetOverlay: $('#targetOverlay'), targetTitle: $('#targetTitle'), targetGrid: $('#targetGrid'), cancelTarget: $('#cancelTarget'),
-  winOverlay: $('#winOverlay'), confetti: $('#confetti'), winAvatar: $('#winAvatar'),
-  winName: $('#winName'), winScore: $('#winScore'), standings: $('#standings'),
-  againBtn: $('#againBtn'), newPlayersBtn: $('#newPlayersBtn'),
-  toast: $('#toast'), icoSoundOn: $('#icoSoundOn'), icoSoundOff: $('#icoSoundOff')
-};
-
-/* ---------- الحالة ---------- */
-const S = {
-  lineup: [],
-  roster: load(LS.roster, []),
-  players: [],
-  cur: 0, round: 1, extra: 0,
-  rolled: null, queue: [], curCtx: null, cardOpen: false,
-  phase: 'setup',
-  selAvatar: 0
-};
-
-/* خريطة وجه النرد -> الفئة بتاعته */
-const FACE_DECK = {};
-Object.keys(DECKS).forEach((k) => {
-  FACE_DECK[DECKS[k].faceA.key] = DECKS[k];
-  FACE_DECK[DECKS[k].faceB.key] = DECKS[k];
-});
-
-/* أكياس السحب — كروت من غير تكرار لحد ما الخزانة تخلص */
-const bags = {};
-function drawCard(deck) {
-  if (!bags[deck.key] || !bags[deck.key].length) bags[deck.key] = shuffle(deck.cards.slice());
-  return bags[deck.key].pop() || null;
-}
-function resetBags() { Object.keys(bags).forEach((k) => delete bags[k]); }
-
-/* ---------- توست ---------- */
-let toastTimer = null;
-function toast(msg, cls) {
-  el.toast.textContent = msg;
-  el.toast.className = 'toast' + (cls ? ' ' + cls : '');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.toast.classList.add('hidden'), 2600);
-}
-
-/* ---------- الشاشات ---------- */
-function showScreen(n) {
-  $('#screen-setup').classList.toggle('active', n === 'setup');
-  $('#screen-game').classList.toggle('active', n === 'game');
-  if (n === 'setup') S.phase = 'setup';
-}
-
-/* ---------- شاشة التجهيز ---------- */
-function renderAvatarGrid() {
-  el.avatarGrid.innerHTML = AVATARS.map((src, i) =>
-    '<img src="' + src + '" alt="صورة شخصية ' + (i + 1) + '" data-i="' + i + '"' + (i === S.selAvatar ? ' class="sel"' : '') + ' loading="lazy">'
-  ).join('');
-  Array.from(el.avatarGrid.querySelectorAll('img')).forEach((img) => {
-    img.addEventListener('click', () => {
-      S.selAvatar = Number(img.dataset.i);
-      Array.from(el.avatarGrid.querySelectorAll('img')).forEach((x) => x.classList.toggle('sel', Number(x.dataset.i) === S.selAvatar));
-    });
-  });
-}
-
-function renderLineup() {
-  el.lineup.innerHTML = S.lineup.map((p) =>
-    '<div class="player-row"><img src="' + p.avatar + '" alt="">' +
-    '<span class="p-name">' + esc(p.name) + '</span>' +
-    '<button class="remove-btn" data-id="' + p.id + '" title="شيل اللاعب">&#10005;</button></div>'
-  ).join('');
-  Array.from(el.lineup.querySelectorAll('.remove-btn')).forEach((b) => {
-    b.addEventListener('click', () => {
-      S.lineup = S.lineup.filter((p) => p.id !== b.dataset.id);
-      renderLineup(); renderSavedChips(); syncSetupUI();
-    });
-  });
-  el.lineupEmpty.classList.toggle('hidden', S.lineup.length > 0);
-}
-
-function renderSavedChips() {
-  const rest = S.roster.filter((r) => !S.lineup.some((p) => p.name === r.name));
-  el.savedRow.classList.toggle('hidden', rest.length === 0);
-  el.savedChips.innerHTML = rest.map((r) =>
-    '<button class="saved-chip" data-name="' + esc(r.name) + '">' +
-    '<img src="' + r.avatar + '" alt="">' + esc(r.name) + '</button>'
-  ).join('');
-  Array.from(el.savedChips.querySelectorAll('.saved-chip')).forEach((c) => {
-    c.addEventListener('click', () => {
-      const r = S.roster.find((x) => x.name === c.dataset.name);
-      if (r) addPlayer(r.name, r.avatar);
-    });
-  });
-}
-
-function addPlayer(name, avatar) {
-  name = String(name || '').trim().slice(0, 14);
-  if (!name) { toast('اكتب اسم اللاعب الأول', 'bad'); return; }
-  if (S.lineup.length >= MAX_PLAYERS) { toast('أقصى عدد ' + MAX_PLAYERS + ' لاعبين', 'bad'); return; }
-  if (S.lineup.some((p) => p.name === name)) { toast('الاسم ده متضاف بالفعل', 'bad'); return; }
-  const p = { id: uid(), name: name, avatar: avatar || AVATARS[S.selAvatar] };
-  S.lineup.push(p);
-  /* حفظ الاسم على الجهاز — أول ما يتضاف بيتسجل */
-  if (!S.roster.some((r) => r.name === name)) {
-    S.roster.push({ name: name, avatar: p.avatar });
-    save(LS.roster, S.roster);
+  /* ---------- أدوات ---------- */
+  function el(tag, cls, html) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (html != null) e.innerHTML = html;
+    return e;
   }
-  el.nameInput.value = '';
-  renderLineup(); renderSavedChips(); syncSetupUI();
-}
-
-function syncSetupUI() {
-  el.startBtn.disabled = S.lineup.length < 2;
-  const last = load(LS.last, null);
-  el.restoreLast.classList.toggle('hidden', !(last && last.length >= 2 && S.lineup.length === 0));
-}
-
-function startGame() {
-  if (S.lineup.length < 2) return;
-  S.players = S.lineup.map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, score: 0 }));
-  save(LS.last, S.players.map((p) => ({ name: p.name, avatar: p.avatar })));
-  S.cur = 0; S.round = 1; S.extra = 0;
-  S.queue = []; S.curCtx = null; S.cardOpen = false; S.rolled = null;
-  S.phase = 'idle';
-  resetBags();
-  showScreen('game');
-  Dice.build(el.diceZone);
-  renderRail(); renderRound(); renderBanner();
-  el.rollBtn.disabled = false;
-  el.rollRow.classList.remove('hidden');
-  toast('يلا بينا! أول واحد يوصل ' + WIN_TARGET + ' يكسب', 'good');
-}
-
-/* ---------- شاشة اللعب ---------- */
-function renderRail() {
-  const max = S.players.reduce((m, p) => Math.max(m, p.score), 0);
-  el.rail.innerHTML = S.players.map((p) =>
-    '<div class="chip' + (S.players[S.cur] === p ? ' active' : '') + '">' +
-    (max > 0 && p.score === max ? CROWN : '') +
-    '<img src="' + p.avatar + '" alt="">' +
-    '<div><div class="c-name">' + esc(p.name) + '</div>' +
-    '<div class="c-score">' + p.score + '</div></div></div>'
-  ).join('');
-}
-
-function floatChip(p, delta) {
-  const chip = el.rail.children[S.players.indexOf(p)];
-  if (!chip) return;
-  const sc = chip.querySelector('.c-score');
-  if (sc) { sc.classList.remove('bump'); void sc.offsetWidth; sc.classList.add('bump'); }
-  const f = document.createElement('span');
-  f.className = 'fchip' + (delta < 0 ? ' neg' : '');
-  f.textContent = (delta > 0 ? '+' : '') + delta;
-  chip.appendChild(f);
-  setTimeout(() => f.remove(), 1000);
-}
-
-function addScore(p, delta) {
-  p.score = Math.max(0, p.score + delta);
-  renderRail();
-  floatChip(p, delta);
-  if (delta > 0) SFX.ding(); else if (delta < 0) SFX.thud();
-}
-
-function renderRound() { el.roundLabel.textContent = 'الدور ' + S.round; }
-
-function renderBanner() {
-  const p = S.players[S.cur];
-  let badge = '';
-  if (S.extra > 0) {
-    badge = '<span class="extra-badge">هتكمّل ' + S.extra + (S.extra === 1 ? ' دور تاني بعد ده' : ' أدور تانية بعد ده') + '</span>';
-  }
-  el.turnBanner.innerHTML = '<img src="' + p.avatar + '" alt=""> <span>دور يا <b>' + esc(p.name) + '</b></span>' + badge;
-}
-
-/* ---------- الرمية والاختيار ---------- */
-el.rollBtn.addEventListener('click', () => {
-  if (S.phase !== 'idle') return;
-  S.phase = 'rolling';
-  el.rollBtn.disabled = true;
-  el.rollRow.classList.add('hidden');
-  el.chooseZone.classList.add('hidden');
-  Dice.roll((faces) => {
-    S.rolled = faces;
-    S.phase = 'choose';
-    renderChoose(faces);
-  });
-});
-
-function renderChoose(faces) {
-  if (!faces) return;
-  el.chooseZone.innerHTML =
-    '<div class="choose-hint">طلعت لك 3 فرص — اختار واحدة:</div>' +
-    '<div class="choose-btns">' + faces.map((f) => {
-      const deck = FACE_DECK[f.key];
-      return '<button class="choose-btn k-' + deck.key + '" data-key="' + f.key + '">' +
-        '<span class="cb-icon">' + (ICONS[f.icon] || '') + '</span>' +
-        '<span><span class="cb-label">' + f.label + '</span><br><span class="cb-sub">' + f.sub + '</span></span>' +
-        '</button>';
-    }).join('') + '</div>';
-  el.chooseZone.classList.remove('hidden');
-  Array.from(el.chooseZone.querySelectorAll('.choose-btn')).forEach((b) => {
-    b.addEventListener('click', () => resolveFace(b.dataset.key));
-  });
-}
-
-function resolveFace(key) {
-  if (S.phase !== 'choose') return;
-  const deck = FACE_DECK[key];
-  if (!deck) return;
-  el.chooseZone.classList.add('hidden');
-  el.chooseZone.innerHTML = '';
-  const me = S.players[S.cur];
-  if (key === 'ask_me') {
-    enqueueCard(deck, { answerer: me });
-  } else if (key === 'ask_other') {
-    pickTarget('مين اللي هيجاوب؟', me, (t) => enqueueCard(deck, { answerer: t }), false);
-  } else if (key === 'luck_me') {
-    enqueueCard(deck, { actor: me });
-  } else if (key === 'luck_all') {
-    giftAll();
-  } else if (key === 'from_target') {
-    pickTarget('التحدي على مين؟', me, (t) => enqueueCard(deck, { performer: t, actor: me }), false);
-  } else if (key === 'from_self') {
-    enqueueCard(deck, { performer: me, actor: me });
-  }
-}
-
-function pickTarget(title, exclude, cb, fromCard) {
-  S.phase = 'target';
-  el.targetTitle.textContent = title;
-  el.targetGrid.innerHTML = S.players
-    .filter((p) => p !== exclude)
-    .map((p) =>
-      '<button class="target-btn" data-id="' + p.id + '">' +
-      '<img src="' + p.avatar + '" alt=""><span>' + esc(p.name) + '</span>' +
-      '<span style="margin-inline-start:auto;color:var(--gold);font-weight:900">' + p.score + ' نقطة</span></button>'
-    ).join('');
-  Array.from(el.targetGrid.querySelectorAll('.target-btn')).forEach((b) => {
-    b.addEventListener('click', () => {
-      el.targetOverlay.classList.add('hidden');
-      const t = S.players.find((x) => x.id === b.dataset.id);
-      if (t) cb(t);
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
-  });
-  el.targetOverlay.classList.remove('hidden');
-  el.cancelTarget.onclick = () => {
-    el.targetOverlay.classList.add('hidden');
-    if (fromCard && S.curCtx) {
-      S.phase = 'card';
-      el.cardOverlay.classList.remove('hidden');
-    } else if (S.rolled) {
-      S.phase = 'choose';
-      renderChoose(S.rolled);
+  }
+  function rnd(n) { return Math.floor(Math.random() * n); }
+  function pick(a) { return a[rnd(a.length)]; }
+  function shuffle(a) {
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = rnd(i + 1);
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+  function loadJSON(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+  function saveJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function avatarURL(a) { return 'assets/avatars/' + a + '.svg'; }
+
+  /* ---------- توست ---------- */
+  var toastTimer = null;
+  function toast(msg) {
+    var t = $('#toast');
+    t.textContent = msg;
+    t.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.add('hidden'); }, 2400);
+  }
+
+  /* ---------- شاشات ---------- */
+  function showScreen(id) {
+    document.querySelectorAll('.screen').forEach(function (s) { s.classList.remove('active'); });
+    $('#screen-' + id).classList.add('active');
+  }
+
+  /* ---------- شاشة التجهيز ---------- */
+  var selectedAvatar = 'a1';
+
+  function buildAvatarGrid() {
+    var g = $('#avatarGrid');
+    g.innerHTML = '';
+    for (var i = 1; i <= 12; i++) {
+      (function (n) {
+        var b = el('button', 'avatar-pick' + (n === 1 ? ' sel' : ''));
+        b.type = 'button';
+        b.innerHTML = '<img src="' + avatarURL('a' + n) + '" alt="أفاتار ' + n + '">';
+        b.addEventListener('click', function () {
+          selectedAvatar = 'a' + n;
+          SFX.play('click');
+          g.querySelectorAll('.avatar-pick').forEach(function (x) { x.classList.remove('sel'); });
+          b.classList.add('sel');
+        });
+        g.appendChild(b);
+      })(i);
+    }
+  }
+
+  function renderLineup() {
+    var L = $('#lineup');
+    L.innerHTML = '';
+    state.players.forEach(function (p, i) {
+      var c = el('div', 'lineup-chip');
+      c.innerHTML = '<img src="' + avatarURL(p.avatar) + '" alt=""><span class="ln-name">' + esc(p.name) + '</span>';
+      var x = el('button', 'ln-x');
+      x.type = 'button'; x.title = 'شيله'; x.textContent = '×';
+      x.addEventListener('click', function () {
+        state.players.splice(i, 1);
+        SFX.play('click');
+        renderLineup();
+      });
+      c.appendChild(x);
+      L.appendChild(c);
+    });
+    $('#lineupEmpty').classList.toggle('hidden', state.players.length > 0);
+    $('#startBtn').disabled = state.players.length < 2;
+    renderSavedChips();
+  }
+
+  function saveSavedPlayer(name, avatar) {
+    var list = loadJSON(LS_PLAYERS, []);
+    list = list.filter(function (p) { return p.name.toLowerCase() !== name.toLowerCase(); });
+    list.unshift({ name: name, avatar: avatar });
+    if (list.length > 24) list = list.slice(0, 24);
+    saveJSON(LS_PLAYERS, list);
+  }
+
+  function renderSavedChips() {
+    var list = loadJSON(LS_PLAYERS, []);
+    var inLineup = {};
+    state.players.forEach(function (p) { inLineup[p.name.toLowerCase()] = 1; });
+    var avail = list.filter(function (p) { return !inLineup[p.name.toLowerCase()]; });
+
+    $('#savedRow').classList.toggle('hidden', avail.length === 0);
+    $('#restoreLast').classList.toggle('hidden', !loadJSON(LS_LAST, null));
+
+    var chips = $('#savedChips');
+    chips.innerHTML = '';
+    avail.forEach(function (p) {
+      var b = el('button', 'chip');
+      b.type = 'button';
+      b.innerHTML = '<img src="' + avatarURL(p.avatar) + '" alt="">' + esc(p.name);
+      b.addEventListener('click', function () {
+        if (state.players.length >= MAX_PLAYERS) { toast('أقصى عدد لاعبين ' + MAX_PLAYERS); return; }
+        state.players.push({ name: p.name, avatar: p.avatar, score: 0 });
+        SFX.play('deal');
+        renderLineup();
+      });
+      chips.appendChild(b);
+    });
+  }
+
+  function addPlayer() {
+    var inp = $('#nameInput');
+    var name = inp.value.trim().replace(/\s+/g, ' ');
+    if (!name) { toast('اكتب اسم الأول'); inp.focus(); return; }
+    if (state.players.length >= MAX_PLAYERS) { toast('أقصى عدد لاعبين ' + MAX_PLAYERS); return; }
+    var dup = state.players.some(function (p) { return p.name.toLowerCase() === name.toLowerCase(); });
+    if (dup) { toast('الاسم متكرر — اختار اسم تاني'); return; }
+    state.players.push({ name: name, avatar: selectedAvatar, score: 0 });
+    saveSavedPlayer(name, selectedAvatar); // حفظ الاسم في الجهاز
+    inp.value = '';
+    inp.focus();
+    SFX.play('deal');
+    renderLineup();
+  }
+
+  function restoreLast() {
+    var last = loadJSON(LS_LAST, null);
+    if (!last || last.length < 2) { toast('مفيش جيم محفوظ'); return; }
+    state.players = last.map(function (p) { return { name: p.name, avatar: p.avatar, score: 0 }; });
+    SFX.play('deal');
+    renderLineup();
+    toast('رجّعنا لاعبين آخر جيم');
+  }
+
+  /* ---------- بداية الجيم ---------- */
+  function current() { return state.players[state.turn]; }
+
+  function startGame() {
+    state.decks = {
+      ask: shuffle(G.DECKS.ask.slice()),
+      lucky: shuffle(G.DECKS.lucky.slice()),
+      fromyou: shuffle(G.DECKS.fromyou.slice())
+    };
+    state.round = 1;
+    state.chain = 0;
+    state.pendingWin = null;
+    state.pendingCard = null;
+    state.turn = rnd(state.players.length);
+    saveJSON(LS_LAST, state.players.map(function (p) { return { name: p.name, avatar: p.avatar }; }));
+    showScreen('game');
+    Dice.build($('#diceZone'));
+    resetTurnUI();
+    toast('يلا نبدأ — ' + current().name + ' يرمي الأول');
+  }
+
+  function renderAll() {
+    renderRail();
+    renderBanner();
+    $('#roundLabel').textContent = 'الدور ' + state.round;
+  }
+
+  function renderRail() {
+    var r = $('#rail');
+    r.innerHTML = '';
+    state.players.forEach(function (p, i) {
+      var c = el('div', 'rail-chip' + (i === state.turn ? ' active' : ''));
+      c.innerHTML =
+        '<img src="' + avatarURL(p.avatar) + '" alt="">' +
+        '<div class="rc-meta"><span class="rc-name">' + esc(p.name) + '</span>' +
+        '<span class="rc-score">' + p.score + '<small>/100</small></span></div>' +
+        '<i class="rc-bar" style="width:' + Math.min(100, p.score) + '%"></i>';
+      r.appendChild(c);
+    });
+  }
+
+  function renderBanner() {
+    var p = current();
+    var chainNote = state.chain > 0
+      ? '<span class="tb-chain">سلسلة: فاضل ' + state.chain + ' دور</span>'
+      : '';
+    $('#turnBanner').innerHTML =
+      '<img src="' + avatarURL(p.avatar) + '" alt="">' +
+      '<div class="tb-txt"><span class="tb-k">دورك يا</span><b>' + esc(p.name) + '</b></div>' +
+      '<span class="tb-score">' + p.score + ' نقطة</span>' + chainNote;
+  }
+
+  function resetTurnUI() {
+    var z = $('#chooseZone');
+    z.classList.add('hidden');
+    z.innerHTML = '';
+    $('#actionNote').classList.add('hidden');
+    $('#rollBtn').disabled = false;
+    renderAll();
+  }
+
+  /* ---------- النرد والاختيار ---------- */
+  function onRoll() {
+    if (state.busy) return;
+    state.busy = true;
+    $('#rollBtn').disabled = true;
+    $('#chooseZone').classList.add('hidden');
+    var note = $('#actionNote');
+    note.classList.remove('hidden');
+    note.textContent = 'النرد بيلف…';
+    SFX.play('roll');
+
+    var face = pick(G.FACES);
+    Dice.roll(face.id).then(function () {
+      SFX.play('land');
+      state.busy = false;
+      var others = G.FACES.filter(function (f) { return f.id !== face.id; });
+      showChoose([face, pick(others)]);
+    });
+  }
+
+  function showChoose(faces) {
+    state.lastFaces = faces;
+    var z = $('#chooseZone');
+    z.innerHTML =
+      '<div class="choose-title">النرد وقف على وجهين — اختار واحد</div>' +
+      '<div class="choose-grid">' +
+      faces.map(function (f, i) {
+        return '<button type="button" class="choose-chip ' + f.cls + '" data-i="' + i + '">' +
+          '<span class="cc-glyph">' + f.glyph + '</span>' +
+          '<span class="cc-name">' + f.name + '</span>' +
+          '<span class="cc-hint">' + f.hint + '</span></button>';
+      }).join('') +
+      '</div>';
+    z.classList.remove('hidden');
+    var note = $('#actionNote');
+    note.textContent = 'مين فيهم هيجيب لك حظ أحسن؟';
+    note.classList.remove('hidden');
+    z.querySelectorAll('.choose-chip').forEach(function (b) {
+      b.addEventListener('click', function () {
+        SFX.play('click');
+        pickFace(faces[+b.dataset.i]);
+      });
+    });
+  }
+
+  function pickFace(f) {
+    if (f.id === 'any') { showTypeChoice(); return; }
+    if (f.id === 'bonus') {
+      SFX.play('score');
+      addPts(current(), f.pts || 6);
+      toast('نقاط هدية: +' + (f.pts || 6) + ' لـ ' + current().name);
+      endTurn();
+      return;
+    }
+    if (f.id === 'extra') {
+      SFX.play('deal');
+      toast('دور تاني — ارمي النرد تاني!');
+      resetTurnUI();
+      return;
+    }
+    drawCard(f.type);
+  }
+
+  function showTypeChoice() {
+    var ids = ['ask', 'lucky', 'fromyou'];
+    var z = $('#chooseZone');
+    z.innerHTML =
+      '<div class="choose-title">وجه «اختار بنفسك» — هات أي نوع كروت</div>' +
+      '<div class="choose-grid">' +
+      ids.map(function (t, i) {
+        var T = G.TYPES[t];
+        return '<button type="button" class="choose-chip f-' + t + '" data-i="' + i + '">' +
+          '<span class="cc-glyph">' + T.glyph + '</span>' +
+          '<span class="cc-name">' + T.name + '</span>' +
+          '<span class="cc-hint">' + T.desc + '</span></button>';
+      }).join('') +
+      '</div>';
+    z.classList.remove('hidden');
+    var note = $('#actionNote');
+    note.textContent = 'مفيش أي مضاعفات — النقاط بتحسب زي ما هي';
+    note.classList.remove('hidden');
+    z.querySelectorAll('.choose-chip').forEach(function (b) {
+      b.addEventListener('click', function () {
+        SFX.play('click');
+        drawCard(ids[+b.dataset.i]);
+      });
+    });
+  }
+
+  /* ---------- الكروت ---------- */
+  function drawCard(type) {
+    if (!state.decks[type].length) state.decks[type] = shuffle(G.DECKS[type].slice());
+    var card = state.decks[type].pop();
+    if (G.TYPES[type].needsTarget) {
+      state.pendingCard = { type: type, card: card };
+      openTarget();
     } else {
-      resetStage();
+      openCard(type, card, null);
     }
-  };
-}
-
-function giftAll() {
-  S.players.forEach((p) => addScore(p, GROUP_GIFT));
-  toast('حظ للجروب: كل واحد + ' + GROUP_GIFT + ' نقاط', 'good');
-  finishTurn();
-}
-
-/* ---------- الكروت ---------- */
-function enqueueCard(deck, ctx) {
-  const card = drawCard(deck);
-  if (!card) {
-    toast('خلصت كروت ' + deck.name + ' — عدّي', 'bad');
-    finishTurn();
-    return;
   }
-  ctx.deck = deck;
-  ctx.card = card;
-  S.queue.push(ctx);
-  if (S.phase !== 'card') processQueue();
-}
 
-function processQueue() {
-  if (S.phase === 'over') return;
-  if (!S.queue.length) { finishTurn(); return; }
-  showCard(S.queue.shift());
-}
-
-function showCard(ctx) {
-  S.phase = 'card';
-  S.curCtx = ctx;
-  S.cardOpen = true;
-  const deck = ctx.deck;
-  const card = ctx.card;
-  el.cardOverlay.className = 'overlay hidden deck-' + deck.key;
-  el.card3d.classList.remove('flipped');
-  el.cardType.textContent = deck.name;
-  el.cardArt.innerHTML = ICONS[deck.artIcon] || '';
-
-  if (deck.key === 'ask') {
-    el.cardPts.textContent = '+' + card.pts + ' نقطة';
-    el.cardText.textContent = card.q;
-    el.cardAnswer.textContent = card.a;
-    el.flipBtn.classList.remove('hidden');
-    el.flipBtn.textContent = 'شوف ضهر الكرت';
-    el.doEffectBtn.classList.add('hidden');
-    el.okBtn.textContent = 'جاوب صح — ' + ctx.answerer.name + ' ياخد +' + card.pts;
-    el.okBtn.classList.remove('hidden');
-    el.failBtn.classList.add('hidden');
-    el.flipBtn.onclick = () => { SFX.flip(); el.card3d.classList.add('flipped'); };
-    el.okBtn.onclick = () => resolveAsk(true);
-    el.failBtn.onclick = () => resolveAsk(false);
-  } else if (deck.key === 'luck') {
-    el.cardPts.textContent = card.badge || '';
-    el.cardText.textContent = card.text;
-    el.flipBtn.classList.add('hidden');
-    el.doEffectBtn.classList.remove('hidden');
-    el.doEffectBtn.textContent = card.effect && card.effect.k === 'points' ? 'خد الكارت' : 'نفّذ';
-    el.okBtn.classList.add('hidden');
-    el.failBtn.classList.add('hidden');
-    el.doEffectBtn.onclick = doLuckEffect;
-  } else {
-    el.cardPts.textContent = '+' + card.pts + ' للمنفّذ' + (card.failTo ? ' | فشل: +' + card.failTo + ' للفارس' : '');
-    el.cardText.textContent = card.text;
-    el.flipBtn.classList.remove('hidden');
-    el.flipBtn.textContent = 'التحدّي بدأ — اقلب الكرت';
-    el.doEffectBtn.classList.add('hidden');
-    el.cardAnswer.textContent = 'المفروض ' + ctx.performer.name + ' يوفّى التحدي — الجروب يحكم بالزرين.' +
-      (card.failTo ? ' لو ماوفّيش: الفارس ' + ctx.actor.name + ' ياخد +' + card.failTo + '.' : '');
-    el.okBtn.textContent = 'وفّى! ' + ctx.performer.name + ' ياخد +' + card.pts;
-    el.failBtn.textContent = card.failTo ? 'ماوفّيش — الفارس ياخد +' + card.failTo : 'ماوفّيش (0)';
-    el.okBtn.classList.remove('hidden');
-    el.failBtn.classList.remove('hidden');
-    el.flipBtn.onclick = () => { SFX.flip(); el.card3d.classList.add('flipped'); };
-    el.okBtn.onclick = () => resolveFrom(true);
-    el.failBtn.onclick = () => resolveFrom(false);
-  }
-  el.cardOverlay.classList.remove('hidden');
-}
-
-function resolveAsk(ok) {
-  const ctx = S.curCtx;
-  el.cardOverlay.classList.add('hidden');
-  S.cardOpen = false;
-  if (ok) {
-    addScore(ctx.answerer, ctx.card.pts);
-    toast('جاوب صح! +' + ctx.card.pts + ' لـ ' + ctx.answerer.name, 'good');
-  } else {
-    toast('غلطة — صفر نقاط', 'bad');
-  }
-  nextInQueue();
-}
-
-function resolveFrom(ok) {
-  const ctx = S.curCtx;
-  el.cardOverlay.classList.add('hidden');
-  S.cardOpen = false;
-  if (ok) {
-    addScore(ctx.performer, ctx.card.pts);
-    toast('وفّى! +' + ctx.card.pts + ' لـ ' + ctx.performer.name, 'good');
-  } else if (ctx.card.failTo) {
-    addScore(ctx.actor, ctx.card.failTo);
-    toast('ماوفّيش — الفارس ' + ctx.actor.name + ' ياخد +' + ctx.card.failTo, 'bad');
-  } else {
-    toast('ماوفّيش — صفر', 'bad');
-  }
-  nextInQueue();
-}
-
-function doLuckEffect() {
-  const ctx = S.curCtx;
-  const e = ctx.card.effect;
-  const me = ctx.actor || S.players[S.cur];
-  if (e.k === 'points') {
-    el.cardOverlay.classList.add('hidden');
-    S.cardOpen = false;
-    if (e.v > 0) { addScore(me, e.v); toast('+' + e.v + ' نقاط لـ ' + me.name, 'good'); }
-    else toast('حظ رمادي — صفر', 'bad');
-    nextInQueue();
-  } else if (e.k === 'extra') {
-    el.cardOverlay.classList.add('hidden');
-    S.cardOpen = false;
-    S.extra += e.v;
-    toast(e.v === 2 ? 'ثلاثة أدور ورا بعض!' : 'دور إضافي!', 'good');
-    renderBanner();
-    nextInQueue();
-  } else if (e.k === 'steal') {
-    el.cardOverlay.classList.add('hidden');
-    pickTarget('هتشيل النقاط من مين؟', me, (t) => {
-      addScore(me, e.v);
-      addScore(t, -e.v);
-      toast('سحبت ' + e.v + ' نقاط من ' + t.name, 'good');
-      nextInQueue();
-    }, true);
-  } else if (e.k === 'give') {
-    el.cardOverlay.classList.add('hidden');
-    pickTarget('مين اللي هتأديله النقاط؟', me, (t) => {
-      addScore(t, e.v);
-      toast('أديت ' + e.v + ' نقاط لـ ' + t.name, 'good');
-      nextInQueue();
-    }, true);
-  }
-}
-
-function nextInQueue() {
-  S.cardOpen = false;
-  if (S.queue.length) processQueue();
-  else finishTurn();
-}
-
-function skipCard() {
-  el.cardOverlay.classList.add('hidden');
-  S.cardOpen = false;
-  S.queue = [];
-  toast('عدّينا من غير حاجة', '');
-  finishTurn();
-}
-
-/* ---------- نهاية الدور / الفوز ---------- */
-function finishTurn() {
-  const reached = S.players.filter((p) => p.score >= WIN_TARGET);
-  if (reached.length) {
-    reached.sort((a, b) => b.score - a.score);
-    showWin(reached[0]);
-    return;
-  }
-  if (S.extra > 0) {
-    S.extra--;
-    renderBanner();
-    toast('دور إضافي لـ ' + S.players[S.cur].name, 'good');
-  } else {
-    S.cur = (S.cur + 1) % S.players.length;
-    if (S.cur === 0) { S.round++; renderRound(); }
-    renderBanner();
-  }
-  resetStage();
-}
-
-function resetStage() {
-  S.rolled = null;
-  if (S.phase !== 'over') S.phase = 'idle';
-  el.chooseZone.classList.add('hidden');
-  el.chooseZone.innerHTML = '';
-  el.actionNote.classList.add('hidden');
-  el.rollBtn.disabled = false;
-  el.rollRow.classList.remove('hidden');
-  renderRail();
-}
-
-function showWin(winner) {
-  S.phase = 'over';
-  el.winAvatar.src = winner.avatar;
-  el.winName.textContent = winner.name;
-  el.winScore.textContent = winner.score + ' نقطة — أول واحد يوصل ' + WIN_TARGET;
-  el.standings.innerHTML = S.players.slice().sort((a, b) => b.score - a.score).map((p, i) =>
-    '<li><span class="rank">' + (i + 1) + '.</span><img src="' + p.avatar + '" alt="">' +
-    '<span>' + esc(p.name) + '</span><span class="st-score">' + p.score + '</span></li>'
-  ).join('');
-  el.winOverlay.classList.remove('hidden');
-  SFX.win();
-  startConfetti();
-}
-
-/* ---------- كونفيتي ---------- */
-let confettiRAF = 0;
-let confettiDeadline = 0;
-function startConfetti() {
-  const cv = el.confetti;
-  const cx = cv.getContext('2d');
-  cv.width = window.innerWidth;
-  cv.height = window.innerHeight;
-  const colors = ['#f2b95c', '#2dd4bf', '#fb7185', '#7c5cff', '#ffd479', '#ffffff'];
-  const parts = [];
-  for (let i = 0; i < 170; i++) {
-    parts.push({
-      x: Math.random() * cv.width,
-      y: -30 - Math.random() * cv.height * 0.6,
-      w: 5 + Math.random() * 8,
-      h: 8 + Math.random() * 10,
-      vy: 2.2 + Math.random() * 3,
-      vx: -1.6 + Math.random() * 3.2,
-      rot: Math.random() * Math.PI,
-      vr: -0.14 + Math.random() * 0.28,
-      c: colors[i % colors.length]
+  function openTarget() {
+    var ov = $('#targetOverlay');
+    $('#targetTitle').textContent = 'جاي منك — اختار لاعب للمنافسة';
+    var g = $('#targetGrid');
+    g.innerHTML = '';
+    state.players.forEach(function (p, i) {
+      if (i === state.turn) return;
+      var b = el('button', 'target-btn');
+      b.type = 'button';
+      b.innerHTML = '<img src="' + avatarURL(p.avatar) + '" alt=""><span>' + esc(p.name) + '</span>';
+      b.addEventListener('click', function () {
+        SFX.play('click');
+        ov.classList.add('hidden');
+        var pc = state.pendingCard;
+        state.pendingCard = null;
+        openCard(pc.type, pc.card, p);
+      });
+      g.appendChild(b);
     });
+    ov.classList.remove('hidden');
   }
-  confettiDeadline = performance.now() + 4500;
-  cancelAnimationFrame(confettiRAF);
-  const loop = (t) => {
-    cx.clearRect(0, 0, cv.width, cv.height);
-    for (const p of parts) {
-      p.x += p.vx; p.y += p.vy; p.rot += p.vr;
-      if (p.y > cv.height + 40 && t < confettiDeadline) { p.y = -30; p.x = Math.random() * cv.width; }
-      cx.save();
-      cx.translate(p.x, p.y);
-      cx.rotate(p.rot);
-      cx.fillStyle = p.c;
-      cx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
-      cx.restore();
+
+  function openCard(type, card, target) {
+    OPEN = { type: type, card: card, target: target };
+    var T = G.TYPES[type];
+    var c3 = $('#card3d');
+    c3.className = 'card3d ' + T.cls; // بيشيل flipped كمان
+    $('#cardType').textContent = T.name;
+    $('#cardPts').textContent = '+' + card.pts;
+    $('#cardArt').textContent = T.glyph;
+    $('#cardText').textContent = card.text;
+    $('#cardAnswer').textContent = card.answer || 'القوم يحكموا: عملها ولا لأ؟';
+
+    var flip = $('#flipBtn');
+    flip.textContent = type === 'ask' ? 'شوف ضهر الكرت'
+      : type === 'lucky' ? 'قلب الكرت للتحكيم'
+      : 'قلب الكرت للنتيجة';
+    flip.classList.remove('hidden');
+    $('#doEffectBtn').classList.add('hidden');
+
+    var ok = $('#okBtn'), fail = $('#failBtn');
+    fail.classList.remove('hidden');
+    if (type === 'ask') { ok.textContent = 'جاوبتها صح'; fail.textContent = 'منتهاها'; }
+    else if (type === 'lucky') { ok.textContent = 'عملتها'; fail.textContent = 'معرفتش'; }
+    else { ok.textContent = 'أنا الكسبان'; fail.textContent = 'التاني كسب'; }
+
+    $('#cardOverlay').classList.remove('hidden');
+  }
+
+  $('#flipBtn').addEventListener('click', function () {
+    SFX.play('flip');
+    $('#card3d').classList.add('flipped');
+  });
+
+  $('#okBtn').addEventListener('click', function () {
+    if (!OPEN || !$('#card3d').classList.contains('flipped')) return;
+    var o = OPEN;
+    OPEN = null;
+    SFX.play('score');
+    addPts(current(), o.card.pts);
+    if (o.card.effect && o.card.effect.chain3) state.chain = 2; // دورين إضافيين = 3 دور إجمالي
+    $('#cardOverlay').classList.add('hidden');
+    toast(o.type === 'ask' ? 'إجابة حلوة! +' + o.card.pts : 'برافو! +' + o.card.pts + ' لـ ' + current().name);
+    endTurn();
+  });
+
+  $('#failBtn').addEventListener('click', function () {
+    if (!OPEN || !$('#card3d').classList.contains('flipped')) return;
+    var o = OPEN;
+    OPEN = null;
+    $('#cardOverlay').classList.add('hidden');
+    if (o.type === 'fromyou' && o.target) {
+      // النقاط تروح للكسبان من المنافسة — تحويل بسيط، من غير أي مضاعفة
+      SFX.play('score');
+      addPts(o.target, o.card.pts);
+      toast('المنافسة راحت على ' + o.target.name + ': +' + o.card.pts);
+    } else {
+      SFX.play('fail');
+      toast('ولا حاجة المرة دي — النقاط كله نظيف');
     }
-    if (t < confettiDeadline) confettiRAF = requestAnimationFrame(loop);
-  };
-  confettiRAF = requestAnimationFrame(loop);
-}
-function stopConfetti() {
-  cancelAnimationFrame(confettiRAF);
-  const cx = el.confetti.getContext('2d');
-  if (cx) cx.clearRect(0, 0, el.confetti.width, el.confetti.height);
-}
+    endTurn();
+  });
 
-/* ---------- أزرار عامة ---------- */
-el.addBtn.addEventListener('click', () => addPlayer(el.nameInput.value, AVATARS[S.selAvatar]));
-el.nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') addPlayer(el.nameInput.value, AVATARS[S.selAvatar]); });
-el.clearSaved.addEventListener('click', () => {
-  if (!confirm('متأكد إنك عايز تمسح كل الأسماء المحفوظة؟')) return;
-  S.roster = [];
-  save(LS.roster, []);
-  renderSavedChips();
-  toast('تم مسح الأسماء المحفوظة', '');
-});
-el.restoreLast.addEventListener('click', () => {
-  const last = load(LS.last, []);
-  if (!last.length) return;
-  last.forEach((r) => addPlayer(r.name, r.avatar));
-  toast('رجّعنا آخر تشكيلة', 'good');
-});
-el.startBtn.addEventListener('click', startGame);
+  $('#skipCardBtn').addEventListener('click', function () {
+    SFX.play('click');
+    OPEN = null;
+    $('#cardOverlay').classList.add('hidden');
+    toast('عدّينا من غير نقاط');
+    endTurn();
+  });
 
-function updateMuteIcon() {
-  const m = SFX.isMuted();
-  el.icoSoundOn.classList.toggle('hidden', m);
-  el.icoSoundOff.classList.toggle('hidden', !m);
-}
-el.muteBtn.addEventListener('click', () => {
-  SFX.setMuted(!SFX.isMuted());
-  updateMuteIcon();
-  toast(SFX.isMuted() ? 'الصوت مقفول' : 'الصوت شغال', '');
-});
-el.exitBtn.addEventListener('click', () => {
-  if (S.phase !== 'setup' && !confirm('هتقفل الجيم وترجع لشاشة اللاعبين؟')) return;
-  S.queue = []; S.cardOpen = false; S.curCtx = null;
-  el.cardOverlay.classList.add('hidden');
-  el.targetOverlay.classList.add('hidden');
-  el.winOverlay.classList.add('hidden');
-  stopConfetti();
-  showScreen('setup');
-  syncSetupUI();
-});
-el.skipCardBtn.addEventListener('click', skipCard);
+  $('#cancelTarget').addEventListener('click', function () {
+    $('#targetOverlay').classList.add('hidden');
+    var pc = state.pendingCard;
+    if (pc) {
+      state.decks[pc.type].unshift(pc.card); // نرجع الكرت فوق من غير خسارة
+      state.pendingCard = null;
+    }
+    showChoose(state.lastFaces || [G.FACES[0], G.FACES[3]]);
+  });
 
-el.againBtn.addEventListener('click', () => {
-  el.winOverlay.classList.add('hidden');
-  stopConfetti();
-  S.players.forEach((p) => { p.score = 0; });
-  S.cur = 0; S.round = 1; S.extra = 0;
-  S.queue = []; S.curCtx = null; S.cardOpen = false; S.rolled = null;
-  resetBags();
-  Dice.build(el.diceZone);
-  renderRail(); renderRound(); renderBanner();
-  el.rollBtn.disabled = false;
-  el.rollRow.classList.remove('hidden');
-  S.phase = 'idle';
-  toast('جيم جديد — نفس اللاعبين', 'good');
-});
-el.newPlayersBtn.addEventListener('click', () => {
-  el.winOverlay.classList.add('hidden');
-  stopConfetti();
-  showScreen('setup');
-  syncSetupUI();
-});
+  /* ---------- النقاط والدور ---------- */
+  function addPts(p, n) {
+    p.score += n;
+    if (p.score >= G.WIN_SCORE && !state.pendingWin) state.pendingWin = p;
+    renderRail();
+    var i = state.players.indexOf(p);
+    var chips = document.querySelectorAll('#rail .rail-chip');
+    if (chips[i]) {
+      chips[i].classList.add('bump');
+      setTimeout(function () { chips[i].classList.remove('bump'); }, 700);
+    }
+  }
 
-/* ---------- أوفلاين ---------- */
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(function () {}); });
-}
+  function endTurn() {
+    if (state.pendingWin) {
+      var w = state.pendingWin;
+      state.pendingWin = null;
+      showWin(w);
+      return;
+    }
+    if (state.chain > 0) {
+      state.chain--;
+      resetTurnUI();
+      var note = $('#actionNote');
+      note.classList.remove('hidden');
+      note.textContent = 'سلسلة التلات دور — دور إضافي لنفس اللاعب';
+      toast('دور إضافي لنفس اللاعب!');
+      return;
+    }
+    state.turn = (state.turn + 1) % state.players.length;
+    if (state.turn === 0) state.round++;
+    resetTurnUI();
+  }
 
-/* ---------- ابدأ ---------- */
-renderAvatarGrid();
-renderLineup();
-renderSavedChips();
-syncSetupUI();
-updateMuteIcon();
+  /* ---------- الفوز ---------- */
+  function showWin(winner) {
+    $('#winAvatar').src = avatarURL(winner.avatar);
+    $('#winName').textContent = winner.name;
+    $('#winScore').textContent = winner.score + ' نقطة — وصلت للهدف!';
+    var st = $('#standings');
+    st.innerHTML = '';
+    state.players.slice().sort(function (a, b) { return b.score - a.score; }).forEach(function (p, i) {
+      var li = el('li', i === 0 ? 'first' : '');
+      li.innerHTML =
+        '<span class="st-pos">' + (i + 1) + '</span>' +
+        '<img src="' + avatarURL(p.avatar) + '" alt="">' +
+        '<span class="st-name">' + esc(p.name) + '</span>' +
+        '<span class="st-score">' + p.score + '</span>';
+      st.appendChild(li);
+    });
+    $('#winOverlay').classList.remove('hidden');
+    SFX.play('win');
+    burstConfetti();
+  }
+
+  function burstConfetti() {
+    var cv = $('#confetti');
+    var ctx = cv.getContext('2d');
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    var w = cv.width = Math.floor(innerWidth * dpr);
+    var h = cv.height = Math.floor(innerHeight * dpr);
+    var colors = ['#2dd4bf', '#ffd479', '#fb7185', '#8b5cf6', '#ffffff'];
+    var parts = [];
+    for (var i = 0; i < 160; i++) {
+      parts.push({
+        x: Math.random() * w,
+        y: -20 * dpr - Math.random() * h * 0.25,
+        w: (6 + Math.random() * 6) * dpr,
+        h: (10 + Math.random() * 8) * dpr,
+        vy: (2 + Math.random() * 3) * dpr,
+        vx: (Math.random() - 0.5) * 2 * dpr,
+        rot: Math.random() * Math.PI,
+        vr: (Math.random() - 0.5) * 0.25,
+        c: colors[rnd(colors.length)]
+      });
+    }
+    var t0 = performance.now();
+    function frame(now) {
+      ctx.clearRect(0, 0, w, h);
+      var done = true;
+      parts.forEach(function (p) {
+        p.y += p.vy; p.x += p.vx; p.rot += p.vr; p.vy += 0.03 * dpr;
+        if (p.y < h + 30) done = false;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.c;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      });
+      if (!done && now - t0 < 6000) requestAnimationFrame(frame);
+      else ctx.clearRect(0, 0, w, h);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  $('#againBtn').addEventListener('click', function () {
+    $('#winOverlay').classList.add('hidden');
+    state.players.forEach(function (p) { p.score = 0; });
+    SFX.play('click');
+    startGame();
+  });
+
+  $('#newPlayersBtn').addEventListener('click', function () {
+    $('#winOverlay').classList.add('hidden');
+    SFX.play('click');
+    showScreen('setup');
+    renderLineup();
+  });
+
+  /* ---------- الصوت والخروج ---------- */
+  function syncMuteIcons() {
+    var m = SFX.isMuted();
+    $('#icoSoundOn').classList.toggle('hidden', m);
+    $('#icoSoundOff').classList.toggle('hidden', !m);
+  }
+
+  $('#muteBtn').addEventListener('click', function () {
+    SFX.setMuted(!SFX.isMuted());
+    saveJSON(LS_MUTE, SFX.isMuted());
+    syncMuteIcons();
+    if (!SFX.isMuted()) SFX.play('click');
+  });
+
+  $('#exitBtn').addEventListener('click', function () {
+    SFX.play('click');
+    showScreen('setup');
+    renderLineup();
+  });
+
+  /* ---------- ربط الأزرار ---------- */
+  $('#addBtn').addEventListener('click', addPlayer);
+  $('#nameInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); addPlayer(); }
+  });
+  $('#startBtn').addEventListener('click', function () {
+    if (state.players.length < 2) { toast('لازم لاعبين على الأقل'); return; }
+    SFX.play('click');
+    startGame();
+  });
+  $('#restoreLast').addEventListener('click', restoreLast);
+  $('#clearSaved').addEventListener('click', function () {
+    try { localStorage.removeItem(LS_PLAYERS); } catch (e) {}
+    SFX.play('click');
+    renderSavedChips();
+    toast('اتمسحت الأسماء المحفوظة');
+  });
+  $('#rollBtn').addEventListener('click', onRoll);
+
+  /* ---------- تشغيل ---------- */
+  function init() {
+    buildAvatarGrid();
+    renderLineup();
+    SFX.setMuted(!!loadJSON(LS_MUTE, false));
+    syncMuteIcons();
+    document.addEventListener('pointerdown', function once() {
+      SFX.unlock();
+      document.removeEventListener('pointerdown', once);
+    }, { once: true });
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    }
+  }
+  init();
 })();
