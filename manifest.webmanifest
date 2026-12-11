@@ -1,15 +1,15 @@
 {
   "name": "حط إحراك",
   "short_name": "حط إحراك",
-  "description": "لعبة كروت ونرد أوفلاين للجروب — الفوز من 100 نقطة",
+  "description": "لعبة كروت ونرد أوفلاين — ثلاث فئات و292 كارت من الموسم الأول",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#070b1c",
-  "theme_color": "#070b1c",
+  "background_color": "#8ED3F4",
+  "theme_color": "#8ED3F4",
   "icons": [
     { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
     { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }

@@ -1,90 +1,71 @@
-/* حط إحراك — النرد: مكعب 3D واحد حقيقي بيتلف وبيقف على وجهين ظاهرين للاختيار */
-window.Dice = (function () {
-  'use strict';
-  var FACES = window.GAME.FACES;
-
-  // ترتيب الوجوه على المكعب: أمام، يمين، خلف، شمال، فوق، تحت
-  // show = زاوية المكعب النهائية اللي بتخلي الوجه ده قصاد اللاعب
-  var SLOTS = [
-    { tf: 'rotateY(0deg)',      show: [0, 0] },
-    { tf: 'rotateY(90deg)',     show: [0, -90] },
-    { tf: 'rotateY(180deg)',    show: [0, 180] },
-    { tf: 'rotateY(-90deg)',    show: [0, 90] },
-    { tf: 'rotateX(90deg)',     show: [-90, 0] },
-    { tf: 'rotateX(-90deg)',    show: [90, 0] }
+/* ===== حط إحراك — محرك النرد الواحد =====
+   6 أوجه متساوية: نوع واحد على وجهين لكل فئة من الفئات الثلاث.
+*/
+const Dice = (() => {
+  const FACES = [
+    DECKS.ask.faceA, DECKS.ask.faceB,
+    DECKS.luck.faceA, DECKS.luck.faceB,
+    DECKS.from.faceA, DECKS.from.faceB
   ];
+  const DECK_OF = ['ask', 'ask', 'luck', 'luck', 'from', 'from'];
+  const ROT = [[0, 0], [0, 180], [0, -90], [0, 90], [-90, 0], [90, 0]];
+  let zone = null;
+  let die = null;
+  let rolling = false;
 
-  var cube = null, scene = null, built = false, rolling = false, lastTf = '';
+  function faceHTML(f) {
+    return '<span class="f-glyph">' + (ICONS[f.icon] || '') + '</span>' +
+      '<span class="f-label">' + f.label + '</span>';
+  }
 
-  function build(zone) {
-    if (!zone) return;
-    scene = document.createElement('div');
-    scene.className = 'dice-scene';
-
-    cube = document.createElement('div');
-    cube.className = 'cube';
-
-    FACES.forEach(function (f, i) {
-      var face = document.createElement('div');
-      face.className = 'cube-face ' + f.cls;
-      face.style.transform = SLOTS[i].tf + ' translateZ(var(--dz))';
-      face.innerHTML =
-        '<span class="cf-glyph">' + f.glyph + '</span>' +
-        '<span class="cf-name">' + f.name + '</span>';
-      cube.appendChild(face);
-    });
-
-    var shadow = document.createElement('div');
-    shadow.className = 'dice-shadow';
-
-    scene.appendChild(cube);
-    scene.appendChild(shadow);
+  function build(el) {
+    zone = el;
     zone.innerHTML = '';
-    zone.appendChild(scene);
-
-    // وضع الاستعداد: ميلة خفيفة شكلها حقيقي
-    cube.style.transform = 'rotateX(-24deg) rotateY(38deg)';
-    lastTf = cube.style.transform;
-    built = true; rolling = false;
+    die = document.createElement('div');
+    die.className = 'die';
+    die._rx = 0;
+    die._ry = 0;
+    let html = '<div class="die-shadow"></div><div class="die-persp"><div class="cube">';
+    for (let f = 0; f < 6; f++) {
+      html += '<div class="face f' + f + ' c-' + DECK_OF[f] + (f % 2 ? '-alt' : '') + '">' + faceHTML(FACES[f]) + '</div>';
+    }
+    html += '</div></div>';
+    die.innerHTML = html;
+    zone.appendChild(die);
   }
 
-  // لف النرد لحد ما يقف على وجه معين — بيرجع Promise يخلص مع الوقوف
-  // بنمرر وجوه النرد نفسها (مرجع من GAME.FACES) فأي نظام أوجه جديد يشتغل من غير تعديل
-  function roll(face) {
-    return new Promise(function (resolve) {
-      if (!built || !cube || rolling) { resolve(); return; }
-      var idx = FACES.indexOf(face);
-      if (idx < 0) { resolve(); return; }
-
-      var s = SLOTS[idx].show;
-      var spinsX = 360 * (2 + Math.floor(Math.random() * 2));
-      var spinsY = 360 * (2 + Math.floor(Math.random() * 2));
-      var tf = 'rotateX(' + (s[0] + spinsX) + 'deg) rotateY(' + (s[1] + spinsY) + 'deg)';
-
-      // لو نفس التحويل السابق بالظبط، زوّد لفة كمان عشان النرد يتحرك فعلاً
-      if (tf === lastTf) tf = 'rotateX(' + (s[0] + spinsX + 360) + 'deg) rotateY(' + (s[1] + spinsY + 360) + 'deg)';
-      lastTf = tf;
-
-      rolling = true;
-      scene.classList.add('is-rolling');
-      cube.style.transform = tf;
-
-      var done = false;
-      function finish() {
-        if (done) return;
-        done = true;
-        rolling = false;
-        scene.classList.remove('is-rolling');
-        resolve();
-      }
-      cube.addEventListener('transitionend', function h(e) {
-        if (e.propertyName !== 'transform') return;
-        cube.removeEventListener('transitionend', h);
-        finish();
-      });
-      setTimeout(finish, 2200); // أمان لو transitionend موصلش
-    });
+  function nextAngle(cur, base) {
+    const curMod = ((cur % 360) + 360) % 360;
+    const baseMod = ((base % 360) + 360) % 360;
+    let delta = baseMod - curMod;
+    if (delta < 0) delta += 360;
+    return cur + 720 + delta;
   }
 
-  return { build: build, roll: roll };
+  function roll(done) {
+    if (rolling || !die) return;
+    rolling = true;
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const fi = Math.floor(Math.random() * 6);
+    const base = ROT[fi];
+    die._rx = nextAngle(die._rx, base[0]);
+    die._ry = nextAngle(die._ry, base[1]);
+    const cube = die.querySelector('.cube');
+    cube.style.transitionDuration = reduced ? '0.4s' : '1.6s';
+    cube.style.transform = 'rotateX(' + die._rx + 'deg) rotateY(' + die._ry + 'deg)';
+    die.classList.add('rolling');
+    die.classList.remove('landed');
+    const t0 = reduced ? 100 : 500;
+    setTimeout(() => SFX.clack(), t0);
+    setTimeout(() => SFX.clack(), t0 + 470);
+    setTimeout(() => {
+      die.classList.remove('rolling');
+      die.classList.add('landed');
+      setTimeout(() => die.classList.remove('landed'), 550);
+      rolling = false;
+      done(FACES[fi], DECK_OF[fi]);
+    }, reduced ? 700 : 1950);
+  }
+
+  return { build, roll };
 })();

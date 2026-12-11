@@ -1,15 +1,23 @@
 {
   "name": "hat-ahrak",
   "productName": "حط إحراك",
-  "version": "1.0.0",
-  "description": "لعبة كروت ونرد أوفلاين للقعدة — اسئلني، ابن المحظوظة، جاي منك. الفوز من 100 نقطة",
+  "version": "1.4.0",
+  "description": "لعبة كروت ونرد أوفلاين للقعدة — 292 كارت من الموسم الأول، مع كشف الإجابة وتوقيت استخدام الكروت المحفوظة وثلاث فئات. الفوز من 100 نقطة",
   "main": "electron/main.js",
   "scripts": {
+    "www": "node scripts/make-www.js",
+    "cap:sync": "npm run www && cap sync android",
+    "cap:open": "cap open android",
     "start": "electron .",
     "dist": "electron-builder"
   },
   "author": "mohanedxxxx",
   "license": "MIT",
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/cli": "^7.0.0",
+    "@capacitor/core": "^7.0.0"
+  },
   "devDependencies": {
     "electron": "^33.2.0",
     "electron-builder": "^25.1.8"

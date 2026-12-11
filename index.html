@@ -4,23 +4,21 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>حط إحراك — لعبة قعدة أصحاب</title>
-<meta name="description" content="لعبة كروت ونرد أوفلاين للجروب — اسألني، هات اخرك، ابن المحظوظة. الفوز من 100 نقطة">
-<meta name="theme-color" content="#070b1c">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="لعبة كروت ونرد أوفلاين — 292 كارت من الموسم الأول وثلاث فئات فقط. الفوز من 100 نقطة">
+<meta name="theme-color" content="#8ED3F4">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
 <link rel="apple-touch-icon" href="assets/icon.svg">
+<link rel="stylesheet" href="css/fonts.css">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 
 <div class="bg" aria-hidden="true">
-  <div class="blob b1"></div>
-  <div class="blob b2"></div>
-  <div class="blob b3"></div>
-  <div class="vignette"></div>
+  <div class="cloud c1"></div>
+  <div class="cloud c2"></div>
+  <div class="cloud c3"></div>
+  <div class="grass"></div>
 </div>
 
 <!-- ====== شاشة تجهيز اللاعبين ====== -->
@@ -28,7 +26,7 @@
   <header class="hero">
     <img class="logo" src="assets/icon.svg" alt="شعار اللعبة">
     <h1>حط إحراك</h1>
-    <p class="tag">نرد واحد + كروت + قعدة أصحاب — أول واحد يوصل <b>100</b> يكسب</p>
+    <p class="tag">نرد + كروت + قعدة أصحاب — أول واحد يوصل <b>100</b> يكسب</p>
   </header>
 
   <div class="panel">
@@ -56,7 +54,7 @@
     </div>
 
     <div class="setup-foot">
-      <div class="rule-note">قواعد سريعة: ارمي <b>النرد الواحد</b> وهو بيقف على وجهين — اختار واحد فيهم ونزّل الكرت. الأوضاع تلاتة بس: <b>اسألني</b>، <b>هات اخرك</b>، <b>ابن المحظوظة</b> — وكل الكروت ليك. الأسئلة مفيهاش إجابة غلط، النقاط من غير أي مضاعفات، والفوز أول 100</div>
+      <div class="rule-note">النرد فيه 3 أنواع بس، كل نوع مكرر مرتين: اسألني، ابن المحظوظة، وجاي منك. اللي يرمي النرد هو اللي يجاوب أو ينفّذ التحدي.</div>
       <button id="startBtn" class="btn primary big" disabled>يلا نلعب</button>
     </div>
   </div>
@@ -66,7 +64,7 @@
 <section id="screen-game" class="screen">
   <header class="game-top">
     <div class="game-title"><img src="assets/icon.svg" alt=""> <span>حط إحراك</span></div>
-    <div class="game-meta"><span id="roundLabel">الدور 1</span><span class="dot"></span><span>الهدف 100</span></div>
+    <div class="game-meta"><span id="roundLabel">الدور 1</span><span class="dot"></span><span id="targetLabel">الهدف 100</span></div>
     <div class="game-actions">
       <button id="muteBtn" class="icon-btn" title="الصوت">
         <svg id="icoSoundOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>
@@ -82,9 +80,11 @@
 
   <main class="stage">
     <div id="turnBanner" class="turn-banner"></div>
-    <div id="diceZone" class="dice-zone"></div>
-    <div class="roll-row"><button id="rollBtn" class="btn primary big">ارمي النرد</button></div>
-    <div id="chooseZone" class="choose-zone hidden"></div>
+    <div id="diceZone" class="dice-zone" title="دوس على النرد ترميه"></div>
+    <div class="roll-row">
+      <button id="rollBtn" class="btn primary big">ارمي النرد</button>
+      <div class="roll-hint">أو دوس على النرد نفسه</div>
+    </div>
     <div id="actionNote" class="action-note hidden"></div>
   </main>
 </section>
@@ -92,27 +92,57 @@
 <!-- ====== الكرت ====== -->
 <div id="cardOverlay" class="overlay hidden">
   <div class="card-wrap">
-    <div class="card-topbar" style="gap:8px">
+    <div class="card-topbar">
+      <button id="skipStoredBtn" class="btn ghost tiny hidden">استخدم كارت الإلغاء المحفوظ</button>
       <button id="skipCardBtn" class="btn ghost tiny">عدّي من غير حاجة</button>
-      <button id="rerollBtn" class="btn ghost tiny hidden">إلغاء الكرت وارمي تاني</button>
     </div>
+    <section id="cardTimer" class="card-timer" aria-label="مؤقت السؤال أو التحدي">
+      <div class="timer-head">
+        <span>مؤقت السؤال / التحدي</span>
+        <strong id="timerDisplay" role="timer" aria-live="off">00:30</strong>
+      </div>
+      <div class="timer-controls">
+        <div class="timer-presets" aria-label="مدة المؤقت">
+          <button class="timer-preset" type="button" data-seconds="15">15 ث</button>
+          <button class="timer-preset active" type="button" data-seconds="30">30 ث</button>
+          <button class="timer-preset" type="button" data-seconds="60">60 ث</button>
+          <button class="timer-preset" type="button" data-seconds="90">90 ث</button>
+        </div>
+        <div class="timer-actions">
+          <button id="timerToggle" class="btn success tiny" type="button">ابدأ</button>
+          <button id="timerReset" class="btn ghost tiny" type="button">إعادة</button>
+        </div>
+      </div>
+    </section>
     <div id="card3d" class="card3d">
       <div class="card-face card-front">
-        <div class="card-strip"></div>
-        <div class="card-chips"><span id="cardType" class="card-type"></span><span id="cardPts" class="card-pts"></span></div>
-        <div class="card-art" id="cardArt"></div>
-        <div class="card-text" id="cardText"></div>
-        <div class="card-foot">
-          <button id="flipBtn" class="btn light">شوف ضهر الكرت</button>
+        <div class="card-inner">
+          <div class="card-corner cc-tl"></div>
+          <div class="card-corner cc-br"></div>
+          <div class="card-chips"><span id="cardType" class="card-type"></span><span id="cardPts" class="card-pts"></span></div>
+          <div class="card-art" id="cardArt"></div>
+          <div class="card-text" id="cardText"></div>
+          <div class="card-foot">
+            <button id="flipBtn" class="btn light hidden">اظهر الإجابة</button>
+            <button id="assistAnswer" class="btn light hidden">استخدم المساعدة واكشف الإجابة</button>
+            <button id="doEffectBtn" class="btn success hidden">نفّذ التأثير</button>
+            <button id="useProxyBtn" class="btn ghost hidden">استخدم كارت تحويل التحدي</button>
+            <button id="okBtn" class="btn success hidden"></button>
+            <button id="failBtn" class="btn danger hidden"></button>
+          </div>
         </div>
       </div>
       <div class="card-face card-back">
-        <div class="card-strip"></div>
-        <div class="back-label">ضهر الكرت</div>
-        <div class="card-answer" id="cardAnswer"></div>
-        <div class="card-foot">
-          <button id="okBtn" class="btn success"></button>
-          <button id="failBtn" class="btn danger hidden"></button>
+        <div class="card-inner">
+          <div class="card-corner cc-tl"></div>
+          <div class="card-corner cc-br"></div>
+          <div class="back-label">ضهر الكرت</div>
+          <div class="card-answer" id="cardAnswer"></div>
+          <div class="card-foot">
+            <button id="askOkBtn" class="btn success hidden">إجابة اللاعب صح</button>
+            <button id="askFailBtn" class="btn danger hidden">إجابة اللاعب غلط</button>
+            <button id="continueBtn" class="btn primary hidden">كمّل</button>
+          </div>
         </div>
       </div>
     </div>
@@ -133,7 +163,7 @@
   <canvas id="confetti"></canvas>
   <div class="win-card">
     <div class="crown">
-      <svg viewBox="0 0 64 40" fill="none"><path d="M4 36 8 10l12 12L32 4l12 18L56 10l4 26z" fill="#ffd479" stroke="#f2b95c" stroke-width="2" stroke-linejoin="round"/><circle cx="32" cy="14" r="3" fill="#fff2cf"/></svg>
+      <svg viewBox="0 0 64 40" fill="none"><path d="M4 36 8 10l12 12L32 4l12 18L56 10l4 26z" fill="#FFC53D" stroke="#33261D" stroke-width="3" stroke-linejoin="round"/><circle cx="32" cy="14" r="3" fill="#FFF8E9"/></svg>
     </div>
     <img id="winAvatar" class="win-avatar" alt="">
     <h2 id="winName"></h2>
