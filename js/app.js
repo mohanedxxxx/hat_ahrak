@@ -1,5 +1,6 @@
 /* حط إحراك — منطق اللعبة الكامل
-   قواعد: نرد واحد يوقف على وجهين واللاعب يختار واحد — نقاط نظيفة من غير أي مضاعفات */
+   القواعد: تلات أوضاع بس للنرد (اسألني / هات اخرك / ابن المحظوظة) وكل الكروت للي لعب النرد —
+   الأسئلة مفيهاش إجابة غلط، النقاط من غير أي مضاعفات، والفوز أول 100. */
 (function () {
   'use strict';
   var $ = function (s) { return document.querySelector(s); };
@@ -9,15 +10,17 @@
   var LS_LAST = 'hatAhrak.lastLineup.v1';
   var LS_MUTE = 'hatAhrak.muted.v1';
   var MAX_PLAYERS = 8;
+  var TYPES = ['ask', 'you', 'lucky'];
 
   var state = {
-    players: [],
+    players: [],      // {name, avatar, score, lastGain, helpNext, rerollNext}
     turn: 0,
     round: 1,
-    chain: 0,        // دورين إضافيين بعد كرت "سلسلة التلات دور" (المجموع 3 دور)
+    decks: null,      // مكتبات مسحوبة من غير إرجاع — بتتقلب لما تخلص
+    lastDrawn: {},
+    extraTurns: 0,        // أدوار إضافية لنفس اللاعب (ابن المحظوظة)
+    skip: {},             // لاعبين مستنين لفة (تخطي الدور الجاي)
     pendingWin: null,
-    pendingCard: null,
-    decks: null,
     busy: false,
     lastFaces: null
   };
@@ -36,7 +39,6 @@
     });
   }
   function rnd(n) { return Math.floor(Math.random() * n); }
-  function pick(a) { return a[rnd(a.length)]; }
   function shuffle(a) {
     for (var i = a.length - 1; i > 0; i--) {
       var j = rnd(i + 1);
@@ -47,6 +49,7 @@
   function loadJSON(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
   function saveJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   function avatarURL(a) { return 'assets/avatars/' + a + '.svg'; }
+  function current() { return state.players[state.turn]; }
 
   /* ---------- توست ---------- */
   var toastTimer = null;
@@ -55,7 +58,7 @@
     t.textContent = msg;
     t.classList.remove('hidden');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.classList.add('hidden'); }, 2400);
+    toastTimer = setTimeout(function () { t.classList.add('hidden'); }, 2600);
   }
 
   /* ---------- شاشات ---------- */
@@ -165,19 +168,19 @@
   }
 
   /* ---------- بداية الجيم ---------- */
-  function current() { return state.players[state.turn]; }
-
   function startGame() {
-    state.decks = {
-      ask: shuffle(G.DECKS.ask.slice()),
-      lucky: shuffle(G.DECKS.lucky.slice()),
-      fromyou: shuffle(G.DECKS.fromyou.slice())
-    };
+    state.decks = { ask: [], you: [], lucky: [] };
+    TYPES.forEach(function (t) { refill(t); });
     state.round = 1;
-    state.chain = 0;
+    state.extraTurns = 0;
+    state.skip = {};
     state.pendingWin = null;
-    state.pendingCard = null;
+    state.lastDrawn = {};
     state.turn = rnd(state.players.length);
+    state.players.forEach(function (p) {
+      p.score = 0; p.lastGain = 0;
+      p.helpNext = false; p.rerollNext = false;
+    });
     saveJSON(LS_LAST, state.players.map(function (p) { return { name: p.name, avatar: p.avatar }; }));
     showScreen('game');
     Dice.build($('#diceZone'));
@@ -185,6 +188,32 @@
     toast('يلا نبدأ — ' + current().name + ' يرمي الأول');
   }
 
+  // خوارزمية السحب من غير إرجاع: لما المكتبة تخلص بتتقلب، وآخر كرت اتسحب مبيجيش فوقه على طول
+  function refill(type) {
+    var d = shuffle(G.DECKS[type].slice());
+    var last = state.lastDrawn[type];
+    if (last && d.length > 1) {
+      var i = d.findIndex(function (c) { return c.text === last.text && (c.pts || null) === (last.pts || null); });
+      if (i >= 0) { d.splice(i, 1); d.unshift(last); }
+    }
+    state.decks[type] = d;
+  }
+
+  function drawCard(type) {
+    var d = state.decks[type];
+    if (!d.length) refill(type);
+    var card = state.decks[type].pop();
+    state.lastDrawn[type] = card;
+
+    // تأثيرات معلّقة على السحب: الاستعانة بالإجابة + إلغاء الكرت
+    var me = current();
+    var ctx = {};
+    if (me.helpNext && type === 'ask') { ctx.help = true; me.helpNext = false; }
+    if (me.rerollNext) { ctx.reroll = true; me.rerollNext = false; }
+    openCard(type, card, ctx);
+  }
+
+  /* ---------- الرندر ---------- */
   function renderAll() {
     renderRail();
     renderBanner();
@@ -207,13 +236,10 @@
 
   function renderBanner() {
     var p = current();
-    var chainNote = state.chain > 0
-      ? '<span class="tb-chain">سلسلة: فاضل ' + state.chain + ' دور</span>'
-      : '';
     $('#turnBanner').innerHTML =
       '<img src="' + avatarURL(p.avatar) + '" alt="">' +
       '<div class="tb-txt"><span class="tb-k">دورك يا</span><b>' + esc(p.name) + '</b></div>' +
-      '<span class="tb-score">' + p.score + ' نقطة</span>' + chainNote;
+      '<span class="tb-score">' + p.score + ' نقطة</span>';
   }
 
   function resetTurnUI() {
@@ -236,12 +262,11 @@
     note.textContent = 'النرد بيلف…';
     SFX.play('roll');
 
-    var face = pick(G.FACES);
-    Dice.roll(face.id).then(function () {
+    Dice.roll().then(function (pair) {
+      if (!pair) { state.busy = false; return; }
       SFX.play('land');
       state.busy = false;
-      var others = G.FACES.filter(function (f) { return f.id !== face.id; });
-      showChoose([face, pick(others)]);
+      showChoose([pair.a, pair.b]);
     });
   }
 
@@ -249,7 +274,7 @@
     state.lastFaces = faces;
     var z = $('#chooseZone');
     z.innerHTML =
-      '<div class="choose-title">النرد وقف على وجهين — اختار واحد</div>' +
+      '<div class="choose-title">النرد وقف على وجهين من نوعين مختلفين — اختار واحد</div>' +
       '<div class="choose-grid">' +
       faces.map(function (f, i) {
         return '<button type="button" class="choose-chip ' + f.cls + '" data-i="' + i + '">' +
@@ -260,118 +285,94 @@
       '</div>';
     z.classList.remove('hidden');
     var note = $('#actionNote');
-    note.textContent = 'مين فيهم هيجيب لك حظ أحسن؟';
+    note.textContent = 'كل الكروت ليك — مين فيهم نزّل الكرت؟';
     note.classList.remove('hidden');
     z.querySelectorAll('.choose-chip').forEach(function (b) {
       b.addEventListener('click', function () {
         SFX.play('click');
-        pickFace(faces[+b.dataset.i]);
-      });
-    });
-  }
-
-  function pickFace(f) {
-    if (f.id === 'any') { showTypeChoice(); return; }
-    if (f.id === 'bonus') {
-      SFX.play('score');
-      addPts(current(), f.pts || 6);
-      toast('نقاط هدية: +' + (f.pts || 6) + ' لـ ' + current().name);
-      endTurn();
-      return;
-    }
-    if (f.id === 'extra') {
-      SFX.play('deal');
-      toast('دور تاني — ارمي النرد تاني!');
-      resetTurnUI();
-      return;
-    }
-    drawCard(f.type);
-  }
-
-  function showTypeChoice() {
-    var ids = ['ask', 'lucky', 'fromyou'];
-    var z = $('#chooseZone');
-    z.innerHTML =
-      '<div class="choose-title">وجه «اختار بنفسك» — هات أي نوع كروت</div>' +
-      '<div class="choose-grid">' +
-      ids.map(function (t, i) {
-        var T = G.TYPES[t];
-        return '<button type="button" class="choose-chip f-' + t + '" data-i="' + i + '">' +
-          '<span class="cc-glyph">' + T.glyph + '</span>' +
-          '<span class="cc-name">' + T.name + '</span>' +
-          '<span class="cc-hint">' + T.desc + '</span></button>';
-      }).join('') +
-      '</div>';
-    z.classList.remove('hidden');
-    var note = $('#actionNote');
-    note.textContent = 'مفيش أي مضاعفات — النقاط بتحسب زي ما هي';
-    note.classList.remove('hidden');
-    z.querySelectorAll('.choose-chip').forEach(function (b) {
-      b.addEventListener('click', function () {
-        SFX.play('click');
-        drawCard(ids[+b.dataset.i]);
+        drawCard(faces[+b.dataset.i].type);
       });
     });
   }
 
   /* ---------- الكروت ---------- */
-  function drawCard(type) {
-    if (!state.decks[type].length) state.decks[type] = shuffle(G.DECKS[type].slice());
-    var card = state.decks[type].pop();
-    if (G.TYPES[type].needsTarget) {
-      state.pendingCard = { type: type, card: card };
-      openTarget();
-    } else {
-      openCard(type, card, null);
-    }
-  }
+  // وصف التأثيرات بالعربي (ضهر كرت ابن المحظوظة)
+  var FX_TXT = {
+    selfPts:    function (fx) { return 'خد ' + fx.n + ' نقطة على طول'; },
+    giveNext:   function (fx) { return 'تدّي ' + fx.n + ' نقط من بتوعك للاعب اللي بعدك'; },
+    giveTo:     function (fx) { return 'تدّي ' + fx.n + ' نقط من بتوعك للاعب اللي هتختاره'; },
+    giveBank:   function (fx) { return 'بتمنح ' + fx.n + ' نقطة للاعب اللي هتختاره'; },
+    otherLose:  function (fx) { return 'اللاعب اللي هتختاره بيخسر ' + fx.n + ' نقط'; },
+    takeFrom:   function (fx) { return 'بتاخد ' + fx.n + ' نقطة من اللاعب اللي هتختاره'; },
+    extraTurn:  function () { return 'دور إضافي — ارمي تاني فورًا'; },
+    extraTurns: function (fx) { return 'بتلعب ' + ((fx.n || 0) + 1) + ' أدوار ورا بعض'; },
+    skipNext:   function () { return 'الدور الجاي عليك مش هتيلعب'; },
+    otherSkip:  function () { return 'اللاعب اللي هتختاره مش هيلعب الدور الجاي'; },
+    loseLast:   function () { return 'بتخسر آخر مكسب كسبته'; },
+    helpNext:   function () { return 'في أول سؤال جاي لك مسموح تشيل إجابة من أي حد'; },
+    rerollNext: function () { return 'معاك حق تلغي أول كرت جاي لك وتعمل النرد تاني'; }
+  };
+  var FX_NEEDS_TARGET = { giveTo: 1, giveBank: 1, otherLose: 1, takeFrom: 1, otherSkip: 1 };
 
-  function openTarget() {
-    var ov = $('#targetOverlay');
-    $('#targetTitle').textContent = 'جاي منك — اختار لاعب للمنافسة';
-    var g = $('#targetGrid');
-    g.innerHTML = '';
-    state.players.forEach(function (p, i) {
-      if (i === state.turn) return;
-      var b = el('button', 'target-btn');
-      b.type = 'button';
-      b.innerHTML = '<img src="' + avatarURL(p.avatar) + '" alt=""><span>' + esc(p.name) + '</span>';
-      b.addEventListener('click', function () {
-        SFX.play('click');
-        ov.classList.add('hidden');
-        var pc = state.pendingCard;
-        state.pendingCard = null;
-        openCard(pc.type, pc.card, p);
-      });
-      g.appendChild(b);
-    });
-    ov.classList.remove('hidden');
-  }
-
-  function openCard(type, card, target) {
-    OPEN = { type: type, card: card, target: target };
+  function openCard(type, card, ctx) {
+    OPEN = { type: type, card: card, ctx: ctx || {} };
     var T = G.TYPES[type];
     var c3 = $('#card3d');
     c3.className = 'card3d ' + T.cls; // بيشيل flipped كمان
     $('#cardType').textContent = T.name;
-    $('#cardPts').textContent = '+' + card.pts;
+    $('#cardPts').textContent = card.pts != null ? '+' + card.pts : 'تحكيم القوم';
     $('#cardArt').textContent = T.glyph;
     $('#cardText').textContent = card.text;
-    $('#cardAnswer').textContent = card.answer || 'القوم يحكموا: عملها ولا لأ؟';
+
+    // ضهر الكرت: النتيجة + ملاحظات التأثيرات المعلّقة
+    var answer = '', notes = [];
+    var flipText = 'شوف ضهر الكرت';
+
+    if (type === 'ask') {
+      answer = card.pts != null ? 'جاوب بصوت عالي — وخد +' + card.pts : 'جاوب بصوت عالي — والقوم يحكموا لك';
+      if (OPEN.ctx.help) notes.push('مسموح تشيل إجابة من أي حد في القوم');
+    } else if (type === 'you') {
+      answer = card.pts != null ? 'نفّذها — وخد +' + card.pts : 'نفّذها — والقوم يحكموا لك';
+    } else {
+      answer = card.fx.map(function (fx) { return FX_TXT[fx.k](fx); }).join(' • ');
+      flipText = 'اكشف الحظ';
+    }
+    $('#cardAnswer').textContent = answer;
+
+    var noteBox = $('#cardNote');
+    noteBox.innerHTML = '';
+    notes.forEach(function (n) {
+      noteBox.appendChild(el('div', '', esc(n)));
+    });
+    noteBox.classList.toggle('hidden', notes.length === 0);
+
+    var ok = $('#okBtn'), fail = $('#failBtn'), judge = $('#judgeRow'), reroll = $('#rerollBtn');
+    judge.classList.add('hidden');
+    reroll.classList.add('hidden');
+
+    if (type === 'lucky') {
+      var needsTarget = card.fx.some(function (fx) { return FX_NEEDS_TARGET[fx.k]; });
+      ok.textContent = needsTarget ? 'اختار اللاعب' : 'تم — ينفّذ';
+      ok.dataset.mode = needsTarget ? 'target' : 'auto';
+      fail.classList.add('hidden');
+    } else if (card.pts != null) {
+      ok.textContent = type === 'ask' ? 'جاوبتها — خد +' + card.pts : 'عملتها — خد +' + card.pts;
+      ok.dataset.mode = 'award';
+      // الأسئلة مفيهاش إجابة غلط — زرار «معرفتش» للتحدي بس
+      if (type === 'you') { fail.textContent = 'معرفتش'; fail.classList.remove('hidden'); }
+    } else {
+      ok.classList.add('hidden'); ok.dataset.mode = '';
+      judge.classList.remove('hidden');
+    }
+
+    if (OPEN.ctx.reroll) {
+      reroll.classList.remove('hidden');
+    }
+    if (!ok.classList.contains('hidden') && !ok.dataset.mode) ok.dataset.mode = 'award';
 
     var flip = $('#flipBtn');
-    flip.textContent = type === 'ask' ? 'شوف ضهر الكرت'
-      : type === 'lucky' ? 'قلب الكرت للتحكيم'
-      : 'قلب الكرت للنتيجة';
+    flip.textContent = flipText;
     flip.classList.remove('hidden');
-    $('#doEffectBtn').classList.add('hidden');
-
-    var ok = $('#okBtn'), fail = $('#failBtn');
-    fail.classList.remove('hidden');
-    if (type === 'ask') { ok.textContent = 'جاوبتها صح'; fail.textContent = 'منتهاها'; }
-    else if (type === 'lucky') { ok.textContent = 'عملتها'; fail.textContent = 'معرفتش'; }
-    else { ok.textContent = 'أنا الكسبان'; fail.textContent = 'التاني كسب'; }
-
     $('#cardOverlay').classList.remove('hidden');
   }
 
@@ -380,56 +381,138 @@
     $('#card3d').classList.add('flipped');
   });
 
+  // اختيار لاعب للتأثيرات اللي محتاجة هدف
+  function openTarget(title, cb) {
+    var ov = $('#targetOverlay');
+    $('#targetTitle').textContent = title;
+    var g = $('#targetGrid');
+    g.innerHTML = '';
+    state.players.forEach(function (p, i) {
+      if (i === state.turn && OPEN && OPEN.type === 'lucky') return; // ابن المحظوظة مبيختارش نفسه
+      var b = el('button', 'target-btn');
+      b.type = 'button';
+      b.innerHTML = '<img src="' + avatarURL(p.avatar) + '" alt=""><span>' + esc(p.name) + '</span>';
+      b.addEventListener('click', function () {
+        SFX.play('click');
+        ov.classList.add('hidden');
+        cb(p, i);
+      });
+      g.appendChild(b);
+    });
+    ov.classList.remove('hidden');
+  }
+
+  $('#cancelTarget').addEventListener('click', function () {
+    SFX.play('click');
+    $('#targetOverlay').classList.add('hidden'); // رجوع للكرت المفتوح
+  });
+
+  // تنفيذ سلسلة تأثيرات ابن المحظوظة بالترتيب
+  function runFx(fxList, target, targetIdx, done) {
+    var me = current();
+    var i = 0;
+    (function step() {
+      if (i >= fxList.length) { done(); return; }
+      var fx = fxList[i++];
+      switch (fx.k) {
+        case 'selfPts': award(me, fx.n); break;
+        case 'giveNext': award(me, -fx.n); award(state.players[(state.turn + 1) % state.players.length], fx.n); break;
+        case 'giveTo': award(me, -fx.n); award(target, fx.n); break;
+        case 'giveBank': award(target, fx.n); break;
+        case 'otherLose': award(target, -fx.n); break;
+        case 'takeFrom': award(target, -fx.n); award(me, fx.n); break;
+        case 'skipNext': state.skip[state.turn] = true; break;
+        case 'otherSkip': if (targetIdx != null) state.skip[targetIdx] = true; break;
+        case 'extraTurn': state.extraTurns++; break;
+        case 'extraTurns': state.extraTurns += (fx.n || 0); break;
+        case 'loseLast':
+          var loss = me.lastGain || 5;
+          me.lastGain = 0;
+          award(me, -loss);
+          toast('خسرت آخر مكسب: -' + loss);
+          break;
+        case 'helpNext': me.helpNext = true; break;
+        case 'rerollNext': me.rerollNext = true; break;
+      }
+      setTimeout(step, 60);
+    })();
+  }
+
+  function closeCard() {
+    OPEN = null;
+    $('#cardOverlay').classList.add('hidden');
+  }
+
   $('#okBtn').addEventListener('click', function () {
     if (!OPEN || !$('#card3d').classList.contains('flipped')) return;
+    var mode = $('#okBtn').dataset.mode;
+    if (!mode) return;
     var o = OPEN;
-    OPEN = null;
-    SFX.play('score');
-    addPts(current(), o.card.pts);
-    if (o.card.effect && o.card.effect.chain3) state.chain = 2; // دورين إضافيين = 3 دور إجمالي
-    $('#cardOverlay').classList.add('hidden');
-    toast(o.type === 'ask' ? 'إجابة حلوة! +' + o.card.pts : 'برافو! +' + o.card.pts + ' لـ ' + current().name);
-    endTurn();
+    if (mode === 'award') {
+      closeCard();
+      SFX.play('score');
+      var receiver = current();
+      award(receiver, o.card.pts);
+      toast('+' + o.card.pts + ' لـ ' + receiver.name);
+      endTurn();
+    } else if (mode === 'target') {
+      openTarget('اختار اللاعب — ' + G.TYPES[o.type].name, function (t, ti) {
+        closeCard();
+        SFX.play('score');
+        runFx(o.card.fx, t, ti, endTurn);
+      });
+    } else if (mode === 'auto') {
+      closeCard();
+      SFX.play('score');
+      runFx(o.card.fx, null, null, endTurn);
+    }
+  });
+
+  // تحكيم القوم للكروت من غير قيمة نقاط (5/10/15)
+  document.querySelectorAll('#judgeRow .judge-btn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (!OPEN || !$('#card3d').classList.contains('flipped')) return;
+      var o = OPEN;
+      var n = +b.dataset.n;
+      closeCard();
+      SFX.play('score');
+      var receiver = current();
+      award(receiver, n);
+      toast('القوم حكموا: +' + n + ' لـ ' + receiver.name);
+      endTurn();
+    });
+  });
+
+  $('#rerollBtn').addEventListener('click', function () {
+    if (!OPEN) return;
+    var type = OPEN.type;
+    var card = OPEN.card;
+    closeCard();
+    SFX.play('deal');
+    state.decks[type].unshift(card); // الكرت بيرجع فوق من غير خسارة — وآخر كرت اتسحب فضل هو
+    toast('ألغيت الكرت — ارمي النرد تاني');
+    resetTurnUI();
   });
 
   $('#failBtn').addEventListener('click', function () {
     if (!OPEN || !$('#card3d').classList.contains('flipped')) return;
-    var o = OPEN;
-    OPEN = null;
-    $('#cardOverlay').classList.add('hidden');
-    if (o.type === 'fromyou' && o.target) {
-      // النقاط تروح للكسبان من المنافسة — تحويل بسيط، من غير أي مضاعفة
-      SFX.play('score');
-      addPts(o.target, o.card.pts);
-      toast('المنافسة راحت على ' + o.target.name + ': +' + o.card.pts);
-    } else {
-      SFX.play('fail');
-      toast('ولا حاجة المرة دي — النقاط كله نظيف');
-    }
+    closeCard();
+    SFX.play('fail');
+    toast('ولا حاجة المرة دي — النقاط كلها نظيف');
     endTurn();
   });
 
   $('#skipCardBtn').addEventListener('click', function () {
     SFX.play('click');
-    OPEN = null;
-    $('#cardOverlay').classList.add('hidden');
+    closeCard();
     toast('عدّينا من غير نقاط');
     endTurn();
   });
 
-  $('#cancelTarget').addEventListener('click', function () {
-    $('#targetOverlay').classList.add('hidden');
-    var pc = state.pendingCard;
-    if (pc) {
-      state.decks[pc.type].unshift(pc.card); // نرجع الكرت فوق من غير خسارة
-      state.pendingCard = null;
-    }
-    showChoose(state.lastFaces || [G.FACES[0], G.FACES[3]]);
-  });
-
   /* ---------- النقاط والدور ---------- */
-  function addPts(p, n) {
-    p.score += n;
+  function award(p, n) {
+    p.score = Math.max(0, p.score + n); // السكور مش بيقعد في السالب
+    if (n > 0) p.lastGain = n;
     if (p.score >= G.WIN_SCORE && !state.pendingWin) state.pendingWin = p;
     renderRail();
     var i = state.players.indexOf(p);
@@ -447,17 +530,32 @@
       showWin(w);
       return;
     }
-    if (state.chain > 0) {
-      state.chain--;
+    if (state.extraTurns > 0) {
+      state.extraTurns--;
       resetTurnUI();
       var note = $('#actionNote');
       note.classList.remove('hidden');
-      note.textContent = 'سلسلة التلات دور — دور إضافي لنفس اللاعب';
-      toast('دور إضافي لنفس اللاعب!');
+      note.textContent = 'حظ حلو — دور إضافي لنفس اللاعب';
+      toast('دور إضافي لـ ' + current().name + '!');
       return;
     }
-    state.turn = (state.turn + 1) % state.players.length;
-    if (state.turn === 0) state.round++;
+    advance();
+  }
+
+  function advance() {
+    var n = state.players.length;
+    var i = state.turn;
+    for (var guard = 0; guard <= n; guard++) {
+      i = (i + 1) % n;
+      if (i === 0) state.round++;
+      if (state.skip[i]) {
+        delete state.skip[i];
+        toast(state.players[i].name + ' مستريح الدور ده');
+        continue;
+      }
+      break;
+    }
+    state.turn = i;
     resetTurnUI();
   }
 
@@ -525,7 +623,6 @@
 
   $('#againBtn').addEventListener('click', function () {
     $('#winOverlay').classList.add('hidden');
-    state.players.forEach(function (p) { p.score = 0; });
     SFX.play('click');
     startGame();
   });
