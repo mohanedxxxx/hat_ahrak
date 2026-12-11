@@ -326,7 +326,10 @@
     var c3 = $('#card3d');
     c3.className = 'card3d ' + T.cls; // بيشيل flipped كمان
     $('#cardType').textContent = T.name;
-    $('#cardPts').textContent = card.pts == null ? 'تحكيم القوم' : (card.pts > 0 ? '+' + card.pts : String(card.pts));
+    // كروت الحظ من غير نقاط = تأثير بس، مش تحكيم — التقسيم حسب النوع
+    $('#cardPts').textContent = card.pts == null
+      ? (type === 'lucky' ? 'حظ خالص' : 'تحكيم القوم')
+      : (card.pts > 0 ? '+' + card.pts : String(card.pts));
     $('#cardArt').textContent = T.glyph;
     $('#cardText').textContent = card.text;
 
@@ -367,7 +370,7 @@
       if (type === 'you') { fail.textContent = 'معرفتش'; fail.classList.remove('hidden'); }
       else { fail.classList.add('hidden'); }
     } else {
-      // كروت من غير قيمة نقاط: القوم يحكموا 5/10/15 — بنفس ستايل الأزرار القديم
+      // كروت اسألني/هات اخرك من غير قيمة نقاط: القوم يحكموا 5/10/15 — بنفس ستايل الأزرار القديم
       ok.classList.add('hidden');
       ok.dataset.mode = '';
       fail.classList.add('hidden');
