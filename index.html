@@ -28,7 +28,7 @@
   <header class="hero">
     <img class="logo" src="assets/icon.svg" alt="شعار اللعبة">
     <h1>حط إحراك</h1>
-    <p class="tag">نرد واحد + كروت الموسم الأول الحقيقية — أول واحد يوصل <b>100</b> يكسب</p>
+    <p class="tag">نرد واحد + كروت + قعدة أصحاب — أول واحد يوصل <b>100</b> يكسب</p>
   </header>
 
   <div class="panel">
@@ -56,7 +56,7 @@
     </div>
 
     <div class="setup-foot">
-      <div class="rule-note">قواعد سريعة: ارمي <b>النرد الواحد</b> وهو بيقف على وجهين من <b>تلات أوضاع بس</b> — اسألني (سؤال ليك)، هات اخرك (تحدي ليك)، ابن المحظوظة (حظ خالص). الأسئلة مفيهاش إجابة غلط، النقاط من غير أي مضاعفات، والفوز أول 100</div>
+      <div class="rule-note">قواعد سريعة: ارمي <b>النرد الواحد</b> وهو بيقف على وجهين — اختار واحد فيهم ونزّل الكرت. الأوضاع تلاتة بس: <b>اسألني</b>، <b>هات اخرك</b>، <b>ابن المحظوظة</b> — وكل الكروت ليك. الأسئلة مفيهاش إجابة غلط، النقاط من غير أي مضاعفات، والفوز أول 100</div>
       <button id="startBtn" class="btn primary big" disabled>يلا نلعب</button>
     </div>
   </div>
@@ -92,8 +92,9 @@
 <!-- ====== الكرت ====== -->
 <div id="cardOverlay" class="overlay hidden">
   <div class="card-wrap">
-    <div class="card-topbar">
+    <div class="card-topbar" style="gap:8px">
       <button id="skipCardBtn" class="btn ghost tiny">عدّي من غير حاجة</button>
+      <button id="rerollBtn" class="btn ghost tiny hidden">إلغاء الكرت وارمي تاني</button>
     </div>
     <div id="card3d" class="card3d">
       <div class="card-face card-front">
@@ -109,16 +110,8 @@
         <div class="card-strip"></div>
         <div class="back-label">ضهر الكرت</div>
         <div class="card-answer" id="cardAnswer"></div>
-        <div id="cardNote" class="card-note hidden"></div>
         <div class="card-foot">
-          <div id="judgeRow" class="judge-row hidden">
-            <span class="judge-label">القوم يحكموا:</span>
-            <button class="judge-btn" data-n="5" type="button">5</button>
-            <button class="judge-btn" data-n="10" type="button">10</button>
-            <button class="judge-btn" data-n="15" type="button">15</button>
-          </div>
           <button id="okBtn" class="btn success"></button>
-          <button id="rerollBtn" class="btn ghost hidden">أرجّع الكرت وأرمي النرد تاني</button>
           <button id="failBtn" class="btn danger hidden"></button>
         </div>
       </div>

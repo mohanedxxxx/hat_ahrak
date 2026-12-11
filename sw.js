@@ -1,5 +1,5 @@
 /* حط إحراك — Service Worker: تخزين كل حاجة محليًا عشان اللعبة تشتغل أوفلاين 100% */
-const VERSION = 'hat-ahrak-v4';
+const VERSION = 'hat-ahrak-v5';
 const ASSETS = [
   './',
   './index.html',
