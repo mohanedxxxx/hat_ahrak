@@ -1,6 +1,6 @@
 {
   "appId": "com.mohaned.hatahrak",
-  "appName": "حط إحراك",
+  "appName": "هات آخرك",
   "webDir": "www",
   "android": {
     "allowMixedContent": false

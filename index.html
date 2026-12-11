@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>حط إحراك — لعبة قعدة أصحاب</title>
-<meta name="description" content="لعبة كروت ونرد أوفلاين — 292 كارت من الموسم الأول وثلاث فئات فقط. الفوز من 100 نقطة">
+<title>هات آخرك — لعبة قعدة أصحاب</title>
+<meta name="description" content="هات آخرك: لعبة كروت ونرد أوفلاين — 292 كارت وثلاث فئات. أول لاعب يوصل 100 نقطة يكسب.">
 <meta name="theme-color" content="#8ED3F4">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
@@ -25,7 +25,7 @@
 <section id="screen-setup" class="screen active">
   <header class="hero">
     <img class="logo" src="assets/icon.svg" alt="شعار اللعبة">
-    <h1>حط إحراك</h1>
+    <h1>هات آخرك</h1>
     <p class="tag">نرد + كروت + قعدة أصحاب — أول واحد يوصل <b>100</b> يكسب</p>
   </header>
 
@@ -63,7 +63,7 @@
 <!-- ====== شاشة اللعبة ====== -->
 <section id="screen-game" class="screen">
   <header class="game-top">
-    <div class="game-title"><img src="assets/icon.svg" alt=""> <span>حط إحراك</span></div>
+    <div class="game-title"><img src="assets/icon.svg" alt=""> <span>هات آخرك</span></div>
     <div class="game-meta"><span id="roundLabel">الدور 1</span><span class="dot"></span><span id="targetLabel">الهدف 100</span></div>
     <div class="game-actions">
       <button id="muteBtn" class="icon-btn" title="الصوت">
@@ -158,6 +158,20 @@
   </div>
 </div>
 
+<!-- ====== إدخال خصم الكارت السلبي ====== -->
+<div id="penaltyOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="penaltyTitle">
+  <div class="panel small penalty-panel">
+    <h2 id="penaltyTitle" class="panel-title">حدد قيمة الخصم</h2>
+    <p class="muted-note penalty-note">الكارت الأصلي بيقول إن فيه خصم، لكنه مش محدد قيمته. اكتبوا القيمة اللي اتفقتوا عليها.</p>
+    <label class="penalty-label" for="penaltyInput">قيمة الخصم بالنقاط</label>
+    <input id="penaltyInput" class="input penalty-input" type="number" min="1" max="1000" step="1" inputmode="numeric" placeholder="مثلاً 5">
+    <div class="penalty-actions">
+      <button id="penaltyConfirm" class="btn danger" type="button">تأكيد الخصم</button>
+      <button id="penaltyCancel" class="btn ghost" type="button">رجوع للكارت</button>
+    </div>
+  </div>
+</div>
+
 <!-- ====== الفوز ====== -->
 <div id="winOverlay" class="overlay hidden">
   <canvas id="confetti"></canvas>
@@ -181,6 +195,7 @@
 <script src="js/data.js"></script>
 <script src="js/sfx.js"></script>
 <script src="js/dice.js"></script>
+<script src="js/rules.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

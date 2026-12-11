@@ -1,4 +1,4 @@
-/* ===== حط إحراك — محرك النرد الواحد =====
+/* ===== هات آخرك — محرك النرد الواحد =====
    6 أوجه متساوية: نوع واحد على وجهين لكل فئة من الفئات الثلاث.
 */
 const Dice = (() => {
@@ -12,6 +12,13 @@ const Dice = (() => {
   let zone = null;
   let die = null;
   let rolling = false;
+  let rollRun = 0;
+  let rollTimers = [];
+
+  function clearRollTimers() {
+    rollTimers.forEach((timer) => clearTimeout(timer));
+    rollTimers = [];
+  }
 
   function faceHTML(f) {
     return '<span class="f-glyph">' + (ICONS[f.icon] || '') + '</span>' +
@@ -19,6 +26,7 @@ const Dice = (() => {
   }
 
   function build(el) {
+    cancel();
     zone = el;
     zone.innerHTML = '';
     die = document.createElement('div');
@@ -45,27 +53,46 @@ const Dice = (() => {
   function roll(done) {
     if (rolling || !die) return;
     rolling = true;
+    const run = ++rollRun;
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const fi = Math.floor(Math.random() * 6);
     const base = ROT[fi];
     die._rx = nextAngle(die._rx, base[0]);
     die._ry = nextAngle(die._ry, base[1]);
     const cube = die.querySelector('.cube');
-    cube.style.transitionDuration = reduced ? '0.4s' : '1.6s';
+    cube.style.transitionDuration = reduced ? '0.2s' : '0.82s';
     cube.style.transform = 'rotateX(' + die._rx + 'deg) rotateY(' + die._ry + 'deg)';
     die.classList.add('rolling');
     die.classList.remove('landed');
-    const t0 = reduced ? 100 : 500;
-    setTimeout(() => SFX.clack(), t0);
-    setTimeout(() => SFX.clack(), t0 + 470);
-    setTimeout(() => {
+    const schedule = (fn, delay) => {
+      const timer = setTimeout(() => {
+        rollTimers = rollTimers.filter((item) => item !== timer);
+        if (run === rollRun) fn();
+      }, delay);
+      rollTimers.push(timer);
+    };
+    const t0 = reduced ? 50 : 210;
+    schedule(() => SFX.clack(), t0);
+    if (!reduced) schedule(() => SFX.clack(), t0 + 240);
+    schedule(() => {
       die.classList.remove('rolling');
       die.classList.add('landed');
-      setTimeout(() => die.classList.remove('landed'), 550);
+      schedule(() => die && die.classList.remove('landed'), 350);
       rolling = false;
       done(FACES[fi], DECK_OF[fi]);
-    }, reduced ? 700 : 1950);
+    }, reduced ? 320 : 1020);
   }
 
-  return { build, roll };
+  function cancel() {
+    rollRun++;
+    clearRollTimers();
+    rolling = false;
+    if (die) {
+      die.classList.remove('rolling', 'landed');
+      const cube = die.querySelector('.cube');
+      if (cube) cube.style.transitionDuration = '';
+    }
+  }
+
+  return { build, roll, cancel };
 })();

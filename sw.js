@@ -1,5 +1,5 @@
-/* حط إحراك — Service Worker: تخزين كل حاجة محليًا عشان اللعبة تشتغل أوفلاين 100% */
-const VERSION = 'hat-ahrak-v8';
+/* هات آخرك — Service Worker: تخزين كل حاجة محليًا عشان اللعبة تشتغل أوفلاين 100% */
+const VERSION = 'hat-akhrak-v11';
 const ASSETS = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const ASSETS = [
   './js/data.js',
   './js/sfx.js',
   './js/dice.js',
+  './js/rules.js',
   './js/app.js',
   './assets/icon.svg',
   './manifest.webmanifest',

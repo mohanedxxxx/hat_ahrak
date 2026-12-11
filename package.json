@@ -1,10 +1,11 @@
 {
   "name": "hat-ahrak",
-  "productName": "حط إحراك",
-  "version": "1.5.0",
-  "description": "لعبة كروت ونرد أوفلاين للقعدة — 292 كارت من الموسم الأول، مع كشف الإجابة وتوقيت استخدام الكروت المحفوظة وثلاث فئات. الفوز من 100 نقطة",
+  "productName": "هات آخرك",
+  "version": "1.7.0",
+  "description": "لعبة كروت ونرد أوفلاين للقعدة — 292 كارت من الموسم الأول، مع واجهة محسنة للموبايل ومراجعة قواعد النقاط والتحديات. الفوز من 100 نقطة",
   "main": "electron/main.js",
   "scripts": {
+    "test": "node scripts/audit-rules.js",
     "www": "node scripts/make-www.js",
     "cap:sync": "npm run www && cap sync android",
     "cap:open": "cap open android",
@@ -24,7 +25,7 @@
   },
   "build": {
     "appId": "com.mohaned.hatahrak",
-    "productName": "حط إحراك",
+    "productName": "هات آخرك",
     "files": [
       "index.html",
       "manifest.webmanifest",
