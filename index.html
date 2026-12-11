@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>حط إحراك — لعبة قعدة أصحاب</title>
-<meta name="description" content="لعبة كروت ونرد أوفلاين للجروب — اسئلني، ابن المحظوظة، جاي منك. الفوز من 100 نقطة">
+<meta name="description" content="لعبة كروت ونرد أوفلاين للجروب — اسألني، هات اخرك، ابن المحظوظة. الفوز من 100 نقطة">
 <meta name="theme-color" content="#070b1c">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -28,7 +28,7 @@
   <header class="hero">
     <img class="logo" src="assets/icon.svg" alt="شعار اللعبة">
     <h1>حط إحراك</h1>
-    <p class="tag">نرد واحد + كروت + قعدة أصحاب — أول واحد يوصل <b>100</b> يكسب</p>
+    <p class="tag">نرد واحد + كروت الموسم الأول الحقيقية — أول واحد يوصل <b>100</b> يكسب</p>
   </header>
 
   <div class="panel">
@@ -56,7 +56,7 @@
     </div>
 
     <div class="setup-foot">
-      <div class="rule-note">قواعد سريعة: ارمي <b>النرد الواحد</b> وهو بيقف على وجهين — اختار واحد فيهم ونزّل الكرت. نقاط نظيفة من غير أي مضاعفات، والفوز أول 100</div>
+      <div class="rule-note">قواعد سريعة: ارمي <b>النرد الواحد</b> وهو بيقف على وجهين من <b>تلات أوضاع بس</b> — اسألني (سؤال ليك)، هات اخرك (تحدي ليك)، ابن المحظوظة (حظ خالص). الأسئلة مفيهاش إجابة غلط، النقاط من غير أي مضاعفات، والفوز أول 100</div>
       <button id="startBtn" class="btn primary big" disabled>يلا نلعب</button>
     </div>
   </div>
@@ -103,15 +103,22 @@
         <div class="card-text" id="cardText"></div>
         <div class="card-foot">
           <button id="flipBtn" class="btn light">شوف ضهر الكرت</button>
-          <button id="doEffectBtn" class="btn light hidden">نفّذ</button>
         </div>
       </div>
       <div class="card-face card-back">
         <div class="card-strip"></div>
         <div class="back-label">ضهر الكرت</div>
         <div class="card-answer" id="cardAnswer"></div>
+        <div id="cardNote" class="card-note hidden"></div>
         <div class="card-foot">
+          <div id="judgeRow" class="judge-row hidden">
+            <span class="judge-label">القوم يحكموا:</span>
+            <button class="judge-btn" data-n="5" type="button">5</button>
+            <button class="judge-btn" data-n="10" type="button">10</button>
+            <button class="judge-btn" data-n="15" type="button">15</button>
+          </div>
           <button id="okBtn" class="btn success"></button>
+          <button id="rerollBtn" class="btn ghost hidden">أرجّع الكرت وأرمي النرد تاني</button>
           <button id="failBtn" class="btn danger hidden"></button>
         </div>
       </div>

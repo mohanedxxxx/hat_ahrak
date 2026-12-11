@@ -223,7 +223,7 @@ img { -webkit-user-drag: none; }
 .tb-k { display: block; font-size: .76rem; color: var(--dim); }
 .tb-txt b { font-size: 1.2rem; }
 .tb-score { margin-inline-start: auto; font-weight: 900; color: var(--gold); font-size: .95rem; }
-.tb-chain {
+.tb-chain, .tb-effect {
   font-size: .72rem; font-weight: 800; color: #d8ccff;
   background: rgba(139, 92, 246, .22);
   padding: 4px 10px; border-radius: 999px;
@@ -400,6 +400,25 @@ img { -webkit-user-drag: none; }
   background: repeating-linear-gradient(45deg, transparent 0 16px, rgba(255, 255, 255, .025) 16px 17px);
   border-radius: 14px;
 }
+.card-note {
+  color: #ffd479; font-size: .82rem; font-weight: 700; line-height: 1.7;
+  background: rgba(255, 212, 121, .08);
+  border: 1px dashed rgba(255, 212, 121, .35);
+  border-radius: 12px; padding: 8px 12px; margin-top: 8px;
+}
+.judge-row {
+  display: flex; align-items: center; gap: 8px;
+  background: rgba(255, 255, 255, .06);
+  border-radius: 14px; padding: 8px 10px;
+}
+.judge-label { color: var(--dim); font-size: .8rem; font-weight: 800; margin-inline-end: auto; }
+.judge-btn {
+  width: 44px; height: 40px; border-radius: 12px;
+  font-size: 1.05rem; font-weight: 900; color: #04231f;
+  background: linear-gradient(135deg, var(--teal), var(--teal-2));
+  transition: transform .15s;
+}
+.judge-btn:active { transform: scale(.92); }
 
 /* ===== اختيار لاعب ===== */
 .target-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
