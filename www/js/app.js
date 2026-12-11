@@ -39,7 +39,7 @@ const S = {
   lineup: [],
   roster: load(LS.roster, []),
   players: [],
-  cur: 0, round: 1, extra: 0,
+  cur: 0, round: 1, extra: 0, gameId: null,
   rolled: null, queue: [], curCtx: null, cardOpen: false,
   pendingWrongAskRewards: [], nextChallengeOverride: null,
   pendingOngoingChallenges: [], pendingCommitmentId: null,
@@ -222,7 +222,8 @@ function syncSetupUI() {
 
 function startGame() {
   if (S.lineup.length < 2) return;
-  S.players = S.lineup.map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, score: 0, lastGain: 0, skipTurns: 0, skipCards: 0, proxyCards: 0, halfNextAsk: false, answerAssist: false, wrongSelfAskReward: false, turnStarts: 0 }));
+  S.gameId = uid();
+  S.players = S.lineup.map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, score: 0, lastGain: 0, lastGainGameId: null, skipTurns: 0, skipCards: 0, proxyCards: 0, halfNextAsk: false, answerAssist: false, wrongSelfAskReward: false, turnStarts: 0 }));
   save(LS.last, S.players.map((p) => ({ name: p.name, avatar: p.avatar })));
   S.cur = 0; S.round = 1; S.extra = 0;
   S.queue = []; S.curCtx = null; S.cardOpen = false; S.rolled = null;
@@ -249,7 +250,7 @@ function renderRail() {
       (max > 0 && p.score === max ? CROWN : '') +
       '<img src="' + p.avatar + '" alt="">' +
       '<div><div class="c-name">' + esc(p.name) + (hasOngoing ? '<small class="ongoing-mini">تحدي مستمر</small>' : '') + '</div>' +
-      '<div class="c-score">' + p.score + '</div></div></div>';
+      '<div class="c-score' + (p.score < 0 ? ' negative-score' : '') + '">' + p.score + '</div></div></div>';
   }).join('');
 }
 
@@ -267,9 +268,9 @@ function floatChip(p, delta) {
 
 function addScore(p, delta) {
   const before = p.score;
-  p.score = Math.max(0, p.score + delta);
+  p.score = before + (Number(delta) || 0);
   const actual = p.score - before;
-  if (actual > 0) p.lastGain = actual;
+  if (actual > 0) { p.lastGain = actual; p.lastGainGameId = S.gameId; }
   renderRail();
   if (actual !== 0) floatChip(p, actual);
   if (actual > 0) SFX.ding(); else if (actual < 0) SFX.thud();
@@ -277,8 +278,9 @@ function addScore(p, delta) {
 }
 
 function transferPoints(from, to, amount) {
-  const moved = Math.min(Math.max(0, Number(amount) || 0), from.score);
-  if (!moved) { toast('اللاعب ماعندوش نقاط كفاية للتحويل', 'bad'); return 0; }
+  const available = Math.max(0, Number(from.score) || 0);
+  const moved = Math.min(Math.max(0, Number(amount) || 0), available);
+  if (moved <= 0) { toast('اللاعب ماعندوش نقاط موجبة كفاية للتحويل', 'bad'); return 0; }
   addScore(from, -moved);
   addScore(to, moved);
   return moved;
@@ -440,7 +442,8 @@ function showCard(ctx) {
     ctx.answerAssist = !!ctx.answerer.answerAssist;
     ctx.usedAnswerAssist = false;
     const shownPoints = points === null ? null : (ctx.halfPoints ? Math.floor(points / 2) : points);
-    el.cardPts.textContent = points === null ? 'النقاط غير محددة بالمصدر' : '+' + shownPoints + ' نقطة' + (ctx.halfPoints ? ' (نصف القيمة)' : '');
+    const defaultPointsNote = card.defaultPts ? ' — قيمة افتراضية' : '';
+    el.cardPts.textContent = points === null ? 'النقاط غير محددة بالمصدر' : '+' + shownPoints + ' نقطة' + (ctx.halfPoints ? ' (نصف القيمة)' : '') + defaultPointsNote;
     el.cardText.textContent = card.q;
     el.cardAnswer.textContent = 'الإجابة المسجلة في الكارت: ' + (card.a || 'الإجابة غير مذكورة في ملف الكروت.');
     el.flipBtn.textContent = 'اظهر الإجابة بعد ما اللاعب يجاوب';
@@ -451,7 +454,7 @@ function showCard(ctx) {
     el.assistAnswer.onclick = useAnswerAssist;
     el.askOkBtn.textContent = shownPoints === null
       ? 'إجابة اللاعب صح — النقاط غير محددة'
-      : 'إجابة اللاعب صح — +' + shownPoints + ' لـ ' + ctx.answerer.name;
+      : 'إجابة اللاعب صح — +' + shownPoints + ' لـ ' + ctx.answerer.name + (card.defaultPts ? ' (قيمة افتراضية)' : '');
     el.askFailBtn.textContent = 'إجابة اللاعب غلط';
     el.askOkBtn.onclick = () => resolveAsk(true);
     el.askFailBtn.onclick = () => resolveAsk(false);
@@ -468,11 +471,12 @@ function showCard(ctx) {
     const ongoing = !!durationMode;
     ctx.durationMode = durationMode;
     ctx.untilNextTurn = ongoing;
+    const defaultPointsNote = card.defaultPts ? ' (قيمة افتراضية)' : '';
     el.cardPts.textContent = ongoing
       ? (durationMode === 'next-turn-task'
-          ? (pts === null ? 'تحدي في دورك الجاي' : '+' + pts + ' نقطة بعد دورك الجاي')
-          : (pts === null ? 'تحدي مستمر لحد دورك الجاي' : '+' + pts + ' نقطة بعد التحدي — لحد دورك الجاي'))
-      : (pts === null ? 'النقاط غير محددة بالمصدر' : '+' + pts + ' للمنفّذ' + (card.failPenalty ? ' | الرفض: -' + card.failPenalty : ''));
+          ? (pts === null ? 'تحدي في دورك الجاي' : '+' + pts + ' نقطة بعد دورك الجاي' + defaultPointsNote)
+          : (pts === null ? 'تحدي مستمر لحد دورك الجاي' : '+' + pts + ' نقطة بعد التحدي — لحد دورك الجاي' + defaultPointsNote))
+      : (pts === null ? 'النقاط غير محددة بالمصدر' : '+' + pts + ' للمنفّذ' + defaultPointsNote + (card.failPenalty ? ' | الرفض: -' + card.failPenalty : ''));
     el.cardText.textContent = card.text + (ctx.performer !== current ? '\n\nالمنفّذ: ' + ctx.performer.name + ' — النقاط لـ ' + (ctx.rewardTo || ctx.performer).name : '');
     el.cardAnswer.textContent = 'المنفّذ: ' + ctx.performer.name + '. اللي رمى النرد هو المنفّذ، إلا لو فيه تأثير «ابن المحظوظة» بيغيّر ده. الجروب يحكم إذا التحدي اتنفّذ.';
     if (current.proxyCards > 0 && ctx.performer === current && !S.nextChallengeOverride) {
@@ -510,6 +514,7 @@ function acceptOngoingChallenge() {
     cardId: ctx.card.id,
     text: ctx.card.text,
     pts: Number.isFinite(ctx.card.pts) ? ctx.card.pts : null,
+    defaultPts: !!ctx.card.defaultPts,
     failPenalty: Number(ctx.card.failPenalty) || 0,
     durationMode: ctx.durationMode || 'until-next-turn',
     dueAtTurnStart: (Number(performer.turnStarts) || 0) + (ctx.durationMode === 'next-turn-task' ? 2 : 1)
@@ -536,7 +541,7 @@ function showDueOngoingChallenge() {
   el.cardOverlay.className = 'overlay deck-from';
   el.card3d.classList.remove('flipped');
   el.cardType.textContent = 'مراجعة التحدي';
-  el.cardPts.textContent = pending.pts === null ? 'من غير نقاط محددة' : '+' + pending.pts + ' نقطة عند الالتزام';
+  el.cardPts.textContent = pending.pts === null ? 'من غير نقاط محددة' : '+' + pending.pts + ' نقطة عند الالتزام' + (pending.defaultPts ? ' (قيمة افتراضية)' : '');
   el.cardArt.innerHTML = '<span class="art-badge">' + (ICONS.arrow || '') + '</span>';
   el.cardText.textContent = pending.durationMode === 'next-turn-task'
     ? pending.text + '\n\nخلص دورك المخصص للتحدي. قدرت تنفذه؟'
@@ -739,10 +744,12 @@ function doLuckEffect() {
     addScore(me, -loss);
     finishEffect('اتخصم نص سكورك: ' + loss + ' نقطة', 'bad');
   } else if (e.k === 'lose_last_gain') {
-    const loss = me.lastGain || e.fallback || 0;
+    const hasGainInThisGame = me.lastGainGameId === S.gameId && me.lastGain > 0;
+    const loss = hasGainInThisGame ? me.lastGain : 0;
     me.lastGain = 0;
+    me.lastGainGameId = null;
     if (loss > 0) addScore(me, -loss);
-    finishEffect(loss ? 'خسرت آخر مكسب: ' + loss + ' نقطة' : 'مفيش مكسب سابق يتخصم', 'bad');
+    finishEffect(loss ? 'خسرت آخر مكسب في الجيم الحالي: ' + loss + ' نقطة' : 'مفيش مكسب سابق في الجيم الحالي يتخصم', 'bad');
   } else if (e.k === 'deduct_self') {
     addScore(me, -e.v);
     finishEffect('اتخصم منك ' + e.v + ' نقاط', 'bad');
@@ -807,8 +814,8 @@ function useStoredProxy() {
     el.cardText.textContent = ctx.card.text + '\n\nالمنفّذ: ' + target.name + ' — النقاط ليك يا ' + me.name;
     const pts = Number.isFinite(ctx.card.pts) ? ctx.card.pts : null;
     el.cardPts.textContent = ctx.durationMode
-      ? (pts === null ? 'تحدي مستمر حتى المراجعة' : '+' + pts + ' لـ ' + me.name + ' بعد انتهاء التحدي')
-      : (pts === null ? 'النقاط غير محددة بالمصدر' : '+' + pts + ' لـ ' + me.name);
+      ? (pts === null ? 'تحدي مستمر حتى المراجعة' : '+' + pts + ' لـ ' + me.name + ' بعد انتهاء التحدي' + (ctx.card.defaultPts ? ' (قيمة افتراضية)' : ''))
+      : (pts === null ? 'النقاط غير محددة بالمصدر' : '+' + pts + ' لـ ' + me.name + (ctx.card.defaultPts ? ' (قيمة افتراضية)' : ''));
     el.useProxyBtn.classList.add('hidden');
     renderBanner();
     toast(target.name + ' هينفّذ التحدي، والنقاط ليك', 'good');
@@ -880,7 +887,7 @@ function showWin(winner) {
   el.winScore.textContent = winner.score + ' نقطة — أول واحد يوصل ' + WIN_TARGET;
   el.standings.innerHTML = S.players.slice().sort((a, b) => b.score - a.score).map((p, i) =>
     '<li><span class="rank">' + (i + 1) + '.</span><img src="' + p.avatar + '" alt="">' +
-    '<span>' + esc(p.name) + '</span><span class="st-score">' + p.score + '</span></li>'
+    '<span>' + esc(p.name) + '</span><span class="st-score' + (p.score < 0 ? ' negative-score' : '') + '">' + p.score + '</span></li>'
   ).join('');
   el.winOverlay.classList.remove('hidden');
   SFX.win();
@@ -981,7 +988,8 @@ el.skipStoredBtn.addEventListener('click', useStoredSkipCard);
 el.againBtn.addEventListener('click', () => {
   el.winOverlay.classList.add('hidden');
   stopConfetti();
-  S.players.forEach((p) => { p.score = 0; p.lastGain = 0; p.skipTurns = 0; p.skipCards = 0; p.proxyCards = 0; p.halfNextAsk = false; p.answerAssist = false; p.wrongSelfAskReward = false; p.turnStarts = 0; });
+  S.gameId = uid();
+  S.players.forEach((p) => { p.score = 0; p.lastGain = 0; p.lastGainGameId = null; p.skipTurns = 0; p.skipCards = 0; p.proxyCards = 0; p.halfNextAsk = false; p.answerAssist = false; p.wrongSelfAskReward = false; p.turnStarts = 0; });
   S.players[0].turnStarts = 1;
   S.pendingOngoingChallenges = []; S.pendingCommitmentId = null;
   S.cur = 0; S.round = 1; S.extra = 0;

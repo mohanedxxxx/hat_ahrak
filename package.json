@@ -1,7 +1,7 @@
 {
   "name": "hat-ahrak",
   "productName": "حط إحراك",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "لعبة كروت ونرد أوفلاين للقعدة — 292 كارت من الموسم الأول، مع كشف الإجابة وتوقيت استخدام الكروت المحفوظة وثلاث فئات. الفوز من 100 نقطة",
   "main": "electron/main.js",
   "scripts": {
@@ -41,7 +41,10 @@
       "target": "nsis"
     },
     "linux": {
-      "target": ["AppImage", "deb"],
+      "target": [
+        "AppImage",
+        "deb"
+      ],
       "category": "Game"
     },
     "mac": {

@@ -277,6 +277,7 @@ img{ display:block; }
 .chip .c-name{ font-size:13px; font-weight:700; color:var(--ink-soft); display:flex; flex-direction:column; line-height:1.25; }
 .ongoing-mini{ display:inline-block; color:var(--from); font-size:10px; font-weight:800; margin-top:2px; }
 .chip .c-score{ font-size:20px; font-weight:800; line-height:1.1; }
+.chip .c-score.negative-score{ color:var(--bad); }
 .chip.active{
   background:var(--sun-soft);
   box-shadow:0 4px 0 var(--ink), 0 0 0 3px var(--sun);
@@ -578,6 +579,7 @@ img{ display:block; }
 }
 .standings img{ width:32px; height:32px; border-radius:50%; border:2px solid var(--ink); background:#fff; }
 .standings .st-score{ margin-inline-start:auto; background:var(--sun); border:2px solid var(--ink); border-radius:999px; padding:0 10px; }
+.standings .st-score.negative-score{ background:#ffe2e5; color:var(--from-alt); }
 .standings .rank{ color:var(--ink-soft); width:20px; }
 .row{ display:flex; flex-direction:column; gap:10px; }
 
